@@ -33,7 +33,6 @@ import re
 import sys
 import time
 from datetime import datetime, timezone
-from typing import Any
 
 from marshal_ai.audit import AuditableEvent, JSONLAuditSink, is_denied
 

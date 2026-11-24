@@ -38,7 +38,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
-from marshal_ai._runctx import _PARENT_RUN_ID, _RUN_ID, current_parent_run_id, current_run_id
+from marshal_ai._runctx import _PARENT_RUN_ID, _RUN_ID, current_run_id
 from marshal_ai.audit import AuditableEvent, AuditSink, is_denied, register_entry_type
 
 __all__ = ["AgentRun", "RunEntry", "agent_run", "current_run_id", "run_summary", "run_timeline"]

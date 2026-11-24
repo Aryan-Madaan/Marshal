@@ -46,7 +46,10 @@ from typing import Any, Optional
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, is_denied, register_entry_type
 
-__all__ = ["HealthReport", "HealthThresholds", "HeartbeatEntry", "assess", "record_heartbeat", "render_health_markdown"]
+__all__ = [
+    "HealthReport", "HealthThresholds", "HeartbeatEntry", "assess", "record_heartbeat", "register_trip_marker",
+    "render_health_markdown",
+]
 
 
 @dataclass(frozen=True)
@@ -122,7 +125,17 @@ def _p95(values: list[float]) -> Optional[float]:
     return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)]
 
 
-_TRIP_MARKERS = ("circuit breaker open", "runaway-agent breaker tripped", "model runaway breaker tripped")
+_TRIP_MARKERS = ["circuit breaker open", "runaway-agent breaker tripped", "model runaway breaker tripped"]
+
+
+def register_trip_marker(text: str) -> None:
+    """Count denials whose reason contains `text` as a breaker trip (which
+    rates the subject `failing`) — for a breaker-style policy of your own.
+    Built-in breakers are already covered."""
+    if not text:
+        raise ValueError("marker text must be non-empty")
+    if text not in _TRIP_MARKERS:
+        _TRIP_MARKERS.append(text)
 
 
 def assess(

@@ -1297,3 +1297,21 @@ scenario.
   authorization decision. A crashing scorer is recorded as a failure,
   because a missing quality signal reads as "fine".
 
+## Extension points (v0.18)
+
+- **Wrapper base classes, not mixins or metaclasses.** A wrapper is the
+  decorator pattern: same interface as what it wraps, pass-through by
+  default. An explicit base class makes the pass-through a guarantee
+  instead of a convention, and type-checks the wrapped object.
+- **Registration functions where the library dispatched on a fixed
+  table** (config types, entry types, incident signals, trip markers),
+  and plain callables or protocols where one function is the whole
+  contract (scorers, notifiers, red-team scenarios). No plugin
+  framework, entry-point discovery or abstract factory: nothing here
+  needed one.
+- **Registered classifiers run after the built-ins and can't break
+  them.** A classifier that raises is skipped for that entry.
+- **Packages split by responsibility, re-exported from the old path.**
+  `marshal_ai.tools.base` is what a policy author imports; the guard and
+  its audit entries live apart from the policies they enforce.
+

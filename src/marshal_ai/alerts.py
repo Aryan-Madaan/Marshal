@@ -91,7 +91,7 @@ class Alert:
 
 
 _HEALTH_SEVERITY = {"failing": "critical", "unknown": "critical", "degraded": "warning"}
-_CRITICAL_SIGNALS = {"mcp_tool_changed", "mcp_tool_shadowed", "lethal_trifecta", "policy_error"}
+_CRITICAL_SIGNALS = frozenset({"mcp_tool_changed", "mcp_tool_shadowed", "lethal_trifecta", "policy_error"})
 
 
 def alerts_from(
@@ -100,11 +100,16 @@ def alerts_from(
     now: Optional[float] = None,
     thresholds: HealthThresholds = HealthThresholds(),
     signals: bool = True,
+    critical_signals: Iterable[str] = _CRITICAL_SIGNALS,
 ) -> list[Alert]:
     """The alerts the trail supports right now: every tool, model, agent
     or task that `assess` rates failing / unknown (critical) or degraded
     (warning), plus — with `signals` — incident-triage signals seen in the
-    window. Idle and not-instrumented subjects don't alert."""
+    window. Idle and not-instrumented subjects don't alert. Signals in
+    `critical_signals` alert as critical, the rest as warnings — pass your
+    own set to include signals you registered with
+    `register_incident_signal`."""
+    critical = set(critical_signals)
     now = time.time() if now is None else now
     out = []
     for report in assess(sink, window_seconds=window_seconds, now=now, thresholds=thresholds):
@@ -119,7 +124,7 @@ def alerts_from(
         for sig in incident_candidates(sink, since=now - window_seconds):
             out.append(Alert(
                 key=f"signal:{sig.signal}",
-                severity="critical" if sig.signal in _CRITICAL_SIGNALS else "warning",
+                severity="critical" if sig.signal in critical else "warning",
                 title=f"{sig.signal.replace('_', ' ')} ({sig.count} in the last {int(window_seconds)}s)",
                 detail=f"{sig.count} event(s) from {len(sig.principals)} principal(s); triage with incident_candidates()",
                 source="signal",

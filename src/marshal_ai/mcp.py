@@ -127,14 +127,15 @@ from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, InMemoryAuditSink, register_entry_type
 from marshal_ai.policy import GuardMode, Principal
 from marshal_ai.tools import (
-    _snapshot,
     ApprovalHandler,
     CLIApprovalHandler,
     ToolCallRequest,
     ToolDecision,
     ToolGuard,
     ToolPolicy,
+    ToolPolicyWrapper,
 )
+from marshal_ai.tools.guard import _snapshot
 
 if TYPE_CHECKING:
     from mcp.types import CallToolResult, ListToolsResult
@@ -302,7 +303,7 @@ class MCPToolDefinitionEntry:
 register_entry_type("mcp_tool_definition", MCPToolDefinitionEntry)
 
 
-class _DefinitionGate(ToolPolicy):
+class _DefinitionGate(ToolPolicyWrapper):
     """Puts a definition-check verdict in front of the real policy, so a
     refused tool goes through `ToolGuard`'s ordinary deny path (one audit
     shape, shadow mode honored) rather than a separate code path."""
@@ -310,7 +311,7 @@ class _DefinitionGate(ToolPolicy):
     def __init__(self, base: Optional[ToolPolicy], blocked_reason: Optional[str]) -> None:
         from marshal_ai.tools import AllowAllTools
 
-        self._base = base if base is not None else AllowAllTools()
+        super().__init__(base if base is not None else AllowAllTools())
         self._blocked_reason = blocked_reason
 
     def evaluate(self, request: ToolCallRequest) -> ToolDecision:
@@ -318,8 +319,6 @@ class _DefinitionGate(ToolPolicy):
             return ToolDecision("deny", self._blocked_reason)
         return self._base.evaluate(request)
 
-    def redact_arguments(self, request: ToolCallRequest) -> dict[str, Any]:
-        return self._base.redact_arguments(request)
 
 
 def _blocked_reason(check: PinCheck) -> str:

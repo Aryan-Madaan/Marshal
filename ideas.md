@@ -672,6 +672,18 @@ keeping each surface's scope maximally narrow.
   quarantine and acknowledgements never reached the audit trail (now
   `--audit`).
 
+- **v0.18 — built for extension.** Every built-in wrapper now inherits
+  `PolicyWrapper` / `ToolPolicyWrapper` / `ModelPolicyWrapper`, removing
+  19 hand-written pass-through methods and an implicit contract:
+  outcomes only reached a policy further down the chain if a wrapper
+  happened to store its base as `_base`. `tools.py` and `models.py`
+  (~900 lines each, four jobs apiece) are now packages split by
+  responsibility (`base`, `policies`, `approval`, `guard`); every import
+  path still works. Incident signals, breaker-trip detection and red-team
+  scenarios were hard-coded tables; each now has a registration point. The
+  README lists every extension point; `tests/test_extending.py` exercises
+  each one as a plug-in would.
+
 ## Backlog — not started yet
 
 - **Time-to-first-token tracking for streaming calls.** v0.8's reliability

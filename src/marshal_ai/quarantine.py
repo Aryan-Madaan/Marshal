@@ -43,9 +43,19 @@ from typing import Any, Literal, Optional
 
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, register_entry_type
-from marshal_ai.models import ModelCallRequest, ModelDecision, ModelPolicy
+from marshal_ai.models import (
+    ModelCallRequest,
+    ModelDecision,
+    ModelPolicy,
+    ModelPolicyWrapper,
+)
 from marshal_ai.policy import Principal
-from marshal_ai.tools import ToolCallRequest, ToolDecision, ToolPolicy
+from marshal_ai.tools import (
+    ToolCallRequest,
+    ToolDecision,
+    ToolPolicy,
+    ToolPolicyWrapper,
+)
 
 Kind = Literal["tool", "agent", "model"]
 _KINDS = ("tool", "agent", "model")
@@ -181,13 +191,13 @@ def _blocked(record: QuarantineRecord) -> str:
     return f"{record.kind} {record.name!r} is quarantined by {record.by}: {record.reason}"
 
 
-class QuarantineToolPolicy(ToolPolicy):
+class QuarantineToolPolicy(ToolPolicyWrapper):
     """Wraps a `ToolPolicy`; denies calls to a quarantined tool, or by a
     quarantined agent (actor or anyone it acts for). Monotonic; fails
     closed if the store can't be read."""
 
     def __init__(self, base: ToolPolicy, quarantine: Quarantine) -> None:
-        self._base = base
+        super().__init__(base)
         self._quarantine = quarantine
 
     def evaluate(self, request: ToolCallRequest) -> ToolDecision:
@@ -202,17 +212,14 @@ class QuarantineToolPolicy(ToolPolicy):
             return ToolDecision("deny", _blocked(record))
         return self._base.evaluate(request)
 
-    def redact_arguments(self, request: ToolCallRequest) -> dict[str, Any]:
-        return self._base.redact_arguments(request)
 
-
-class QuarantineModelPolicy(ModelPolicy):
+class QuarantineModelPolicy(ModelPolicyWrapper):
     """Wraps a `ModelPolicy`; denies a quarantined agent outright, and
     never resolves to a quarantined model (logical name or deployment) —
     the base's next qualifying candidate is used instead when there is one."""
 
     def __init__(self, base: ModelPolicy, quarantine: Quarantine) -> None:
-        self._base = base
+        super().__init__(base)
         self._quarantine = quarantine
 
     def _clear(self, model: Optional[str]) -> bool:
@@ -245,10 +252,3 @@ class QuarantineModelPolicy(ModelPolicy):
             return [m for m in self._base.fallback_chain(request) if self._clear(m)]
         except QuarantineUnavailable:
             return []
-
-    def record_usage(self, principal: Principal, model: str, prompt_tokens: int, completion_tokens: int) -> None:
-        self._base.record_usage(principal, model, prompt_tokens, completion_tokens)
-
-    def record_outcome(self, principal: Principal, model: str, success: bool,
-                       latency_ms: Optional[float] = None, error: Optional[str] = None) -> None:
-        self._base.record_outcome(principal, model, success, latency_ms, error)

@@ -35,7 +35,12 @@ from urllib.parse import urlsplit
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, register_entry_type
 from marshal_ai.policy import Principal
-from marshal_ai.tools import ToolCallRequest, ToolDecision, ToolPolicy
+from marshal_ai.tools import (
+    ToolCallRequest,
+    ToolDecision,
+    ToolPolicy,
+    ToolPolicyWrapper,
+)
 
 # Possessive quantifiers (Python 3.11+) so a long adversarial string can't
 # make either pattern backtrack: each run of characters is consumed once.
@@ -216,7 +221,7 @@ def write_egress_finding(
     )
 
 
-class EgressPolicy(ToolPolicy):
+class EgressPolicy(ToolPolicyWrapper):
     """Wraps a `ToolPolicy`; a call whose arguments (at any nesting depth,
     keys included) mention a host outside `allowlist` is escalated to
     `on_violation` — `"deny"` (the default) or `"require_approval"`.
@@ -232,7 +237,7 @@ class EgressPolicy(ToolPolicy):
     ) -> None:
         if on_violation not in ("deny", "require_approval"):
             raise ValueError("on_violation must be 'deny' or 'require_approval'")
-        self._base = base
+        super().__init__(base)
         self._allowlist = allowlist
         self._on_violation = on_violation
         self._audit_sink = audit_sink
@@ -256,6 +261,3 @@ class EgressPolicy(ToolPolicy):
             self._on_violation,
             f"egress to non-allowlisted host(s): {', '.join(f.host for f in findings)}",
         )
-
-    def redact_arguments(self, request: ToolCallRequest) -> dict[str, Any]:
-        return self._base.redact_arguments(request)

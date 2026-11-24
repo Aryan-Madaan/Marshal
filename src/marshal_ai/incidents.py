@@ -42,10 +42,10 @@ import uuid
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Literal, Optional
+from typing import Any, Callable, Literal, Optional
 
 from marshal_ai._runctx import current_parent_run_id, current_run_id
-from marshal_ai.audit import AuditSink, is_denied, register_entry_type
+from marshal_ai.audit import AuditSink, register_entry_type
 from marshal_ai.policy import Principal
 
 IncidentCategory = Literal[
@@ -147,7 +147,35 @@ class IncidentSignal:
         return asdict(self)
 
 
+SignalClassifier = Callable[[dict[str, Any]], Optional[str]]
+_EXTRA_CLASSIFIERS: list[SignalClassifier] = []
+
+
+def register_incident_signal(classifier: SignalClassifier) -> None:
+    """Teach `incident_candidates` (and so alerts) about events your own
+    policies or entry types produce. `classifier` gets each audit entry's
+    `to_dict()` and returns a signal name, or None. Built-in signals are
+    checked first; registered classifiers run in registration order and
+    the first name wins. A classifier that raises is skipped for that
+    entry, so one broken plug-in can't hide every other signal."""
+    _EXTRA_CLASSIFIERS.append(classifier)
+
+
 def _signal_of(data: dict[str, Any]) -> Optional[str]:
+    signal = _builtin_signal_of(data)
+    if signal is not None:
+        return signal
+    for classifier in _EXTRA_CLASSIFIERS:
+        try:
+            signal = classifier(data)
+        except Exception:
+            continue
+        if signal:
+            return signal
+    return None
+
+
+def _builtin_signal_of(data: dict[str, Any]) -> Optional[str]:
     kind = data.get("kind")
     shadow = data.get("shadow", False)
     if kind == "egress" and data.get("action") == "blocked":

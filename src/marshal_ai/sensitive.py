@@ -38,8 +38,13 @@ from typing import TYPE_CHECKING, Any, Iterable, Optional
 
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, register_entry_type
-from marshal_ai.policy import Policy, PolicyDecision, Principal
-from marshal_ai.tools import ToolCallRequest, ToolDecision, ToolPolicy
+from marshal_ai.policy import Policy, PolicyWrapper, Principal
+from marshal_ai.tools import (
+    ToolCallRequest,
+    ToolDecision,
+    ToolPolicy,
+    ToolPolicyWrapper,
+)
 
 if TYPE_CHECKING:
     from marshal_ai.retrieval import Document
@@ -235,7 +240,7 @@ def write_finding(
     )
 
 
-class SensitiveDataPolicy(Policy):
+class SensitiveDataPolicy(PolicyWrapper):
     """Wraps another `Policy`, keeping its allow/deny decision unchanged,
     and additionally scans + redacts document *content* for regex-
     detectable secrets/PII before it's returned — regardless of ACL, since
@@ -260,15 +265,9 @@ class SensitiveDataPolicy(Policy):
         scanner: Optional[SensitiveDataScanner] = None,
         audit_sink: Optional[AuditSink] = None,
     ) -> None:
-        self._base = base
+        super().__init__(base)
         self._scanner = scanner if scanner is not None else SensitiveDataScanner()
         self._audit_sink = audit_sink
-
-    def evaluate(self, principal: Principal, metadata: dict[str, Any]) -> PolicyDecision:
-        return self._base.evaluate(principal, metadata)
-
-    def to_filter(self, principal: Principal) -> Optional[dict[str, Any]]:
-        return self._base.to_filter(principal)
 
     def redact(self, principal: Principal, document: "Document") -> "Document":
         document = self._base.redact(principal, document)
@@ -279,7 +278,7 @@ class SensitiveDataPolicy(Policy):
         return document
 
 
-class SensitiveDataToolPolicy(ToolPolicy):
+class SensitiveDataToolPolicy(ToolPolicyWrapper):
     """Wraps another `ToolPolicy`, keeping its allow/deny/require-approval
     decision unchanged *unless* a blocking detector (default:
     `DEFAULT_BLOCK_DETECTORS`) fires in the arguments — that overrides the
@@ -301,7 +300,7 @@ class SensitiveDataToolPolicy(ToolPolicy):
         block_detectors: Iterable[str] = DEFAULT_BLOCK_DETECTORS,
         audit_sink: Optional[AuditSink] = None,
     ) -> None:
-        self._base = base
+        super().__init__(base)
         self._scanner = scanner if scanner is not None else SensitiveDataScanner()
         self._block_detectors = frozenset(block_detectors)
         self._audit_sink = audit_sink

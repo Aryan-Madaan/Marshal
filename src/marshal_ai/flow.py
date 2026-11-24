@@ -56,8 +56,13 @@ from typing import TYPE_CHECKING, Any, Callable, Iterable, Literal, Optional
 
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, register_entry_type
-from marshal_ai.policy import Policy, PolicyDecision, Principal
-from marshal_ai.tools import ToolCallRequest, ToolDecision, ToolPolicy
+from marshal_ai.policy import Policy, PolicyWrapper, Principal
+from marshal_ai.tools import (
+    ToolCallRequest,
+    ToolDecision,
+    ToolPolicy,
+    ToolPolicyWrapper,
+)
 
 if TYPE_CHECKING:
     from marshal_ai.retrieval import Document
@@ -157,7 +162,7 @@ def _as_labels(value: Any) -> frozenset[str]:
     return frozenset()
 
 
-class FlowLabelingPolicy(Policy):
+class FlowLabelingPolicy(PolicyWrapper):
     """Wraps a retrieval `Policy`, keeping its decisions unchanged, and
     records the flow labels of every document actually returned to the
     principal: whatever is in `metadata[labels_field]` (a string or list,
@@ -173,16 +178,10 @@ class FlowLabelingPolicy(Policy):
         labels_field: str = "flow_labels",
         default_labels: Iterable[str] = (),
     ) -> None:
-        self._base = base
+        super().__init__(base)
         self._tracker = tracker
         self._labels_field = labels_field
         self._default_labels = frozenset(default_labels)
-
-    def evaluate(self, principal: Principal, metadata: dict[str, Any]) -> PolicyDecision:
-        return self._base.evaluate(principal, metadata)
-
-    def to_filter(self, principal: Principal) -> Optional[dict[str, Any]]:
-        return self._base.to_filter(principal)
 
     def redact(self, principal: Principal, document: "Document") -> "Document":
         # Labels come from the original metadata, before the base policy's
@@ -196,7 +195,7 @@ class FlowLabelingPolicy(Policy):
 _SEVERITY = {"allow": 0, "require_approval": 1, "deny": 2}
 
 
-class LethalTrifectaPolicy(ToolPolicy):
+class LethalTrifectaPolicy(ToolPolicyWrapper):
     """Wraps a `ToolPolicy`. Before a tool call, takes the labels the
     session already holds plus the capabilities this tool would add; if
     together they complete `forbidden` (default: the lethal trifecta), the
@@ -235,7 +234,7 @@ class LethalTrifectaPolicy(ToolPolicy):
     ) -> None:
         if on_violation not in ("require_approval", "deny"):
             raise ValueError("on_violation must be 'require_approval' or 'deny'")
-        self._base = base
+        super().__init__(base)
         self._tracker = tracker
         self._capabilities = {name: frozenset(caps) for name, caps in (tool_capabilities or {}).items()}
         self._default = frozenset(default_capabilities)
@@ -270,6 +269,3 @@ class LethalTrifectaPolicy(ToolPolicy):
         if decision.outcome != "deny" and caps:
             self._tracker.add(request.principal, caps, f"tool:{request.tool_name}")
         return decision
-
-    def redact_arguments(self, request: ToolCallRequest) -> dict[str, Any]:
-        return self._base.redact_arguments(request)

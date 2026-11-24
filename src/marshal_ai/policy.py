@@ -120,6 +120,40 @@ class Policy(ABC):
         return None
 
 
+class PolicyWrapper(Policy):
+    """Base class for a policy that adds behaviour on top of another one
+    (the decorator pattern every built-in wrapper uses). Every method
+    passes through to `base` unchanged; override only what you change,
+    and call `self.base` (or `super()`) for the rest:
+
+        class BusinessHoursPolicy(PolicyWrapper):
+            def evaluate(self, principal, metadata):
+                if not 9 <= datetime.now().hour < 18:
+                    return PolicyDecision(False, "outside business hours")
+                return super().evaluate(principal, metadata)
+
+    Wrappers stay monotonic by convention: a wrapper may deny what the
+    base allows, never allow what the base denies."""
+
+    def __init__(self, base: Policy) -> None:
+        if not isinstance(base, Policy):
+            raise TypeError(f"base must be a Policy, got {type(base).__name__}")
+        self._base = base
+
+    @property
+    def base(self) -> Policy:
+        return self._base
+
+    def evaluate(self, principal: Principal, metadata: dict[str, Any]) -> PolicyDecision:
+        return self._base.evaluate(principal, metadata)
+
+    def redact(self, principal: Principal, document: "Document") -> "Document":
+        return self._base.redact(principal, document)
+
+    def to_filter(self, principal: Principal) -> Optional[dict[str, Any]]:
+        return self._base.to_filter(principal)
+
+
 class AttributePolicy(Policy):
     """Default policy: allow or deny based on an ACL list in document
     metadata.
@@ -214,7 +248,7 @@ class GroupPolicy(Policy):
         return {self._group_field: {"$in": sorted(principal.attributes)}}
 
 
-class DelegatedPolicy(Policy):
+class DelegatedPolicy(PolicyWrapper):
     """Wraps another `Policy` so a principal acting `on_behalf_of` someone
     else only sees a document if *every* hop in the chain is allowed to —
     the actor and each subject it's acting for. Closes the confused-deputy
@@ -233,7 +267,7 @@ class DelegatedPolicy(Policy):
     """
 
     def __init__(self, base: Policy) -> None:
-        self._base = base
+        super().__init__(base)
 
     def evaluate(self, principal: Principal, metadata: dict[str, Any]) -> PolicyDecision:
         if principal.on_behalf_of is None:
@@ -268,7 +302,7 @@ class FieldRedaction:
     replacement: str = "[REDACTED]"
 
 
-class RedactingPolicy(Policy):
+class RedactingPolicy(PolicyWrapper):
     """Wraps another policy, keeping its allow/deny decision unchanged,
     and additionally strips specific fields from documents the principal
     doesn't fully clear — e.g. everyone with `role:employee` can see a
@@ -276,14 +310,8 @@ class RedactingPolicy(Policy):
     """
 
     def __init__(self, base: Policy, rules: Iterable[FieldRedaction]) -> None:
-        self._base = base
+        super().__init__(base)
         self._rules = list(rules)
-
-    def evaluate(self, principal: Principal, metadata: dict[str, Any]) -> PolicyDecision:
-        return self._base.evaluate(principal, metadata)
-
-    def to_filter(self, principal: Principal) -> Optional[dict[str, Any]]:
-        return self._base.to_filter(principal)
 
     def redact(self, principal: Principal, document: "Document") -> "Document":
         document = self._base.redact(principal, document)

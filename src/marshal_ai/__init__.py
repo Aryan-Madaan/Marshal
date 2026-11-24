@@ -1,4 +1,4 @@
-from marshal_ai.audit import AuditableEvent, AuditEntry, AuditSink, InMemoryAuditSink, JSONLAuditSink
+from marshal_ai.audit import AuditableEvent, AuditEntry, AuditSink, InMemoryAuditSink, JSONLAuditSink, register_entry_type
 from marshal_ai.config import LoadedPolicies, PolicyConfigError, load_policies, register_builder
 from marshal_ai.retrieval import Document, RetrievalGuard
 from marshal_ai.policy import (
@@ -10,6 +10,7 @@ from marshal_ai.policy import (
     GuardMode,
     Policy,
     PolicyDecision,
+    PolicyWrapper,
     Principal,
     RedactingPolicy,
 )
@@ -35,6 +36,7 @@ from marshal_ai.tools import (
     ToolGuard,
     ToolOutcomeEntry,
     ToolPolicy,
+    ToolPolicyWrapper,
 )
 from marshal_ai.models import (
     AllowAllModels,
@@ -49,6 +51,7 @@ from marshal_ai.models import (
     ModelGuard,
     ModelOutcomeEntry,
     ModelPolicy,
+    ModelPolicyWrapper,
     ModelRateLimitPolicy,
     ModelRunawayPolicy,
     ModelUsageEntry,
@@ -80,8 +83,24 @@ from marshal_ai.egress import EgressAllowlist, EgressEntry, EgressPolicy
 from marshal_ai.runs import AgentRun, RunEntry, agent_run, current_run_id, run_summary, run_timeline
 from marshal_ai.privacy import PseudonymizingAuditSink
 from marshal_ai.quarantine import Quarantine, QuarantineEntry, QuarantineModelPolicy, QuarantineToolPolicy
-from marshal_ai.health import HealthReport, HealthThresholds, HeartbeatEntry, assess, record_heartbeat, render_health_markdown
-from marshal_ai.redteam import RedTeamReport, RedTeamTargets, render_redteam_markdown, run_redteam
+from marshal_ai.health import (
+    HealthReport,
+    HealthThresholds,
+    HeartbeatEntry,
+    assess,
+    record_heartbeat,
+    register_trip_marker,
+    render_health_markdown,
+)
+from marshal_ai.redteam import (
+    RedTeamReport,
+    RedTeamTargets,
+    Scenario,
+    ScenarioResult,
+    attempt_tool_call,
+    render_redteam_markdown,
+    run_redteam,
+)
 from marshal_ai.inventory import build_inventory, render_mermaid, run_costs
 from marshal_ai.evals import EvaluationEntry, Score, evaluate, record_evaluation
 from marshal_ai.alerts import (
@@ -101,6 +120,7 @@ from marshal_ai.incidents import (
     IncidentSignal,
     incident_candidates,
     record_incident,
+    register_incident_signal,
     render_incident_markdown,
     serious_incident_report,
 )
@@ -125,12 +145,13 @@ from marshal_ai.reports import (
 # used for `marshal_ai.otel` and `marshal_ai.integrations`: optional-
 # backend code stays out of the core namespace, reached one import away.
 
-__version__ = "0.17.0"
+__version__ = "0.18.0"
 
 __all__ = [
     "AuditableEvent",
     "AuditEntry",
     "AuditSink",
+    "register_entry_type",
     "InMemoryAuditSink",
     "JSONLAuditSink",
     "LoadedPolicies",
@@ -146,6 +167,7 @@ __all__ = [
     "GroupPolicy",
     "GuardMode",
     "Policy",
+    "PolicyWrapper",
     "PolicyDecision",
     "Principal",
     "RedactingPolicy",
@@ -170,6 +192,7 @@ __all__ = [
     "ToolGuard",
     "ToolOutcomeEntry",
     "ToolPolicy",
+    "ToolPolicyWrapper",
     "AllowAllModels",
     "AllowlistModelPolicy",
     "BudgetPolicy",
@@ -182,6 +205,7 @@ __all__ = [
     "ModelGuard",
     "ModelOutcomeEntry",
     "ModelPolicy",
+    "ModelPolicyWrapper",
     "ModelRateLimitPolicy",
     "ModelRunawayPolicy",
     "ModelUsageEntry",
@@ -226,8 +250,12 @@ __all__ = [
     "HeartbeatEntry",
     "assess",
     "record_heartbeat",
+    "register_trip_marker",
     "render_health_markdown",
     "RedTeamReport",
+    "Scenario",
+    "ScenarioResult",
+    "attempt_tool_call",
     "RedTeamTargets",
     "render_redteam_markdown",
     "run_redteam",
@@ -252,6 +280,7 @@ __all__ = [
     "IncidentSignal",
     "incident_candidates",
     "record_incident",
+    "register_incident_signal",
     "render_incident_markdown",
     "serious_incident_report",
     "ChainAnchor",
