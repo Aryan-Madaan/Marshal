@@ -3,13 +3,13 @@ revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "python_full_version >= '3.15' and (platform_machine != 'x86_64' or sys_platform != 'darwin')",
+    "(python_full_version >= '3.15' and platform_machine != 'x86_64') or (python_full_version >= '3.15' and sys_platform != 'darwin')",
     "python_full_version == '3.14.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "python_full_version == '3.14.*' and (platform_machine != 'x86_64' or sys_platform != 'darwin')",
-    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform == 'linux' or sys_platform == 'win32')",
+    "(python_full_version == '3.14.*' and platform_machine != 'x86_64') or (python_full_version == '3.14.*' and sys_platform != 'darwin')",
+    "(python_full_version == '3.13.*' and platform_machine != 'x86_64') or (python_full_version == '3.13.*' and sys_platform == 'linux') or (python_full_version == '3.13.*' and sys_platform == 'win32')",
     "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'",
-    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform == 'linux' or sys_platform == 'win32')",
+    "(python_full_version < '3.13' and platform_machine != 'x86_64') or (python_full_version < '3.13' and sys_platform == 'linux') or (python_full_version < '3.13' and sys_platform == 'win32')",
     "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
@@ -431,7 +431,7 @@ name = "build"
 version = "1.6.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "colorama", marker = "os_name == 'nt'" },
+    { name = "colorama", marker = "(os_name == 'nt' and platform_machine != 'x86_64') or (os_name == 'nt' and sys_platform != 'darwin')" },
     { name = "packaging" },
     { name = "pyproject-hooks" },
 ]
@@ -1266,11 +1266,11 @@ version = "1.78.2"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version == '3.14.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "python_full_version == '3.14.*' and (platform_machine != 'x86_64' or sys_platform != 'darwin')",
-    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform == 'linux' or sys_platform == 'win32')",
+    "(python_full_version == '3.14.*' and platform_machine != 'x86_64') or (python_full_version == '3.14.*' and sys_platform != 'darwin')",
+    "(python_full_version == '3.13.*' and platform_machine != 'x86_64') or (python_full_version == '3.13.*' and sys_platform == 'linux') or (python_full_version == '3.13.*' and sys_platform == 'win32')",
     "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'",
-    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform == 'linux' or sys_platform == 'win32')",
+    "(python_full_version < '3.13' and platform_machine != 'x86_64') or (python_full_version < '3.13' and sys_platform == 'linux') or (python_full_version < '3.13' and sys_platform == 'win32')",
     "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
@@ -1317,7 +1317,7 @@ version = "1.85.3"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "python_full_version >= '3.15' and (platform_machine != 'x86_64' or sys_platform != 'darwin')",
+    "(python_full_version >= '3.15' and platform_machine != 'x86_64') or (python_full_version >= '3.15' and sys_platform != 'darwin')",
 ]
 dependencies = [
     { name = "typing-extensions" },
@@ -1912,39 +1912,8 @@ wheels = [
 
 [[package]]
 name = "lancedb"
-version = "0.25.3"
-source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "python_full_version == '3.14.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-]
-dependencies = [
-    { name = "deprecation" },
-    { name = "lance-namespace" },
-    { name = "numpy" },
-    { name = "packaging" },
-    { name = "pyarrow" },
-    { name = "pydantic" },
-    { name = "tqdm" },
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/d7/62/a149b47dc4ccf3c569eba722b805cbba1b90566976ff1d459f20f7f00ebc/lancedb-0.25.3-cp39-abi3-macosx_10_15_x86_64.whl", hash = "sha256:1cfa4dd97b33ca8f73288aa4b1baaddc9545ce0d3c8e5d06fba8feb77f42363f", size = 38425074, upload-time = "2025-11-07T05:58:15.763Z" },
-]
-
-[[package]]
-name = "lancedb"
 version = "0.41.0"
 source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.15' and (platform_machine != 'x86_64' or sys_platform != 'darwin')",
-    "python_full_version == '3.14.*' and (platform_machine != 'x86_64' or sys_platform != 'darwin')",
-    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform == 'linux' or sys_platform == 'win32')",
-    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'",
-    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform == 'linux' or sys_platform == 'win32')",
-    "python_full_version < '3.13' and platform_machine == 'x86_64' and sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'",
-]
 dependencies = [
     { name = "deprecation" },
     { name = "lance-namespace" },
@@ -2285,14 +2254,13 @@ all = [
     { name = "a2a-sdk" },
     { name = "agent-framework-core" },
     { name = "anthropic" },
-    { name = "chromadb", marker = "python_full_version < '3.14' or python_full_version == '3.14.*' and (platform_machine != 'x86_64' or sys_platform != 'darwin')" },
+    { name = "chromadb", marker = "python_full_version < '3.14' or (python_full_version == '3.14.*' and platform_machine != 'x86_64') or (python_full_version == '3.14.*' and sys_platform != 'darwin')" },
     { name = "claude-agent-sdk" },
     { name = "elasticsearch" },
     { name = "google-adk" },
     { name = "google-cloud-firestore" },
     { name = "google-genai" },
-    { name = "lancedb", version = "0.25.3", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'" },
-    { name = "lancedb", version = "0.41.0", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'x86_64' or sys_platform != 'darwin'" },
+    { name = "lancedb" },
     { name = "langchain" },
     { name = "langchain-core" },
     { name = "litellm" },
@@ -2313,7 +2281,7 @@ anthropic = [
     { name = "anthropic" },
 ]
 chroma = [
-    { name = "chromadb", marker = "python_full_version < '3.14' or python_full_version == '3.14.*' and (platform_machine != 'x86_64' or sys_platform != 'darwin')" },
+    { name = "chromadb", marker = "python_full_version < '3.14' or (python_full_version == '3.14.*' and platform_machine != 'x86_64') or (python_full_version == '3.14.*' and sys_platform != 'darwin')" },
 ]
 claude-agent-sdk = [
     { name = "claude-agent-sdk" },
@@ -2325,14 +2293,13 @@ dev = [
     { name = "a2a-sdk" },
     { name = "agent-framework-core" },
     { name = "anthropic" },
-    { name = "chromadb", marker = "python_full_version < '3.14' or python_full_version == '3.14.*' and (platform_machine != 'x86_64' or sys_platform != 'darwin')" },
+    { name = "chromadb", marker = "python_full_version < '3.14' or (python_full_version == '3.14.*' and platform_machine != 'x86_64') or (python_full_version == '3.14.*' and sys_platform != 'darwin')" },
     { name = "claude-agent-sdk" },
     { name = "elasticsearch" },
     { name = "google-adk" },
     { name = "google-cloud-firestore" },
     { name = "google-genai" },
-    { name = "lancedb", version = "0.25.3", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'" },
-    { name = "lancedb", version = "0.41.0", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'x86_64' or sys_platform != 'darwin'" },
+    { name = "lancedb" },
     { name = "langchain" },
     { name = "langchain-core" },
     { name = "litellm" },
@@ -2361,8 +2328,7 @@ google-genai = [
     { name = "google-genai" },
 ]
 lancedb = [
-    { name = "lancedb", version = "0.25.3", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'" },
-    { name = "lancedb", version = "0.41.0", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine != 'x86_64' or sys_platform != 'darwin'" },
+    { name = "lancedb" },
 ]
 langchain = [
     { name = "langchain" },
@@ -2408,14 +2374,14 @@ requires-dist = [
     { name = "a2a-sdk", marker = "extra == 'a2a'", specifier = ">=1.3" },
     { name = "agent-framework-core", marker = "extra == 'agent-framework'", specifier = ">=1.26" },
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=2.12" },
-    { name = "chromadb", marker = "python_full_version == '3.14.*' and ((platform_machine != 'x86_64' and extra == 'chroma') or (sys_platform != 'darwin' and extra == 'chroma')) or python_full_version < '3.14' and extra == 'chroma'", specifier = ">=1.5.9" },
+    { name = "chromadb", marker = "(python_full_version == '3.14.*' and platform_machine != 'x86_64' and extra == 'chroma') or (python_full_version == '3.14.*' and sys_platform != 'darwin' and extra == 'chroma') or (python_full_version < '3.14' and extra == 'chroma')", specifier = ">=1.5.9" },
     { name = "claude-agent-sdk", marker = "extra == 'claude-agent-sdk'", specifier = ">=0.2.187" },
     { name = "elasticsearch", marker = "extra == 'elasticsearch'", specifier = ">=9.5" },
     { name = "google-adk", marker = "extra == 'adk'", specifier = ">=2.15" },
     { name = "google-cloud-firestore", marker = "extra == 'firestore'", specifier = ">=2.34" },
     { name = "google-genai", marker = "extra == 'google-genai'", specifier = ">=2.34" },
-    { name = "lancedb", marker = "platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'lancedb'", specifier = ">=0.25,<0.26" },
-    { name = "lancedb", marker = "(platform_machine != 'x86_64' or sys_platform != 'darwin') and extra == 'lancedb'", specifier = ">=0.25" },
+    { name = "lancedb", marker = "platform_machine == 'x86_64' and sys_platform == 'darwin' and extra == 'lancedb'", specifier = ">=0.25,<0.42" },
+    { name = "lancedb", marker = "(platform_machine != 'x86_64' and extra == 'lancedb') or (sys_platform != 'darwin' and extra == 'lancedb')", specifier = ">=0.25" },
     { name = "langchain", marker = "extra == 'langchain'", specifier = ">=1.5" },
     { name = "langchain-core", marker = "extra == 'langchain'", specifier = ">=1.8" },
     { name = "litellm", marker = "extra == 'litellm'", specifier = "!=1.82.7,!=1.82.8,>=1.110" },
@@ -2943,9 +2909,9 @@ name = "onnxruntime"
 version = "1.32.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version == '3.14.*' and (platform_machine != 'x86_64' or sys_platform != 'darwin')",
-    "python_full_version == '3.13.*' and (platform_machine != 'x86_64' or sys_platform == 'linux' or sys_platform == 'win32')",
-    "python_full_version < '3.13' and (platform_machine != 'x86_64' or sys_platform == 'linux' or sys_platform == 'win32')",
+    "(python_full_version == '3.14.*' and platform_machine != 'x86_64') or (python_full_version == '3.14.*' and sys_platform != 'darwin')",
+    "(python_full_version == '3.13.*' and platform_machine != 'x86_64') or (python_full_version == '3.13.*' and sys_platform == 'linux') or (python_full_version == '3.13.*' and sys_platform == 'win32')",
+    "(python_full_version < '3.13' and platform_machine != 'x86_64') or (python_full_version < '3.13' and sys_platform == 'linux') or (python_full_version < '3.13' and sys_platform == 'win32')",
 ]
 dependencies = [
     { name = "flatbuffers" },
