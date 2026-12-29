@@ -83,9 +83,12 @@ class OpenTelemetryAuditSink(AuditSink):
                 # Unknown/future event kind (e.g. a custom AuditableEvent a
                 # user registered) — still export something rather than
                 # silently dropping it.
-                for key, value in data.items():
-                    if key not in ("kind", "principal_id", "on_behalf_of", "run_id", "parent_run_id") and _is_span_attr_safe(value):
-                        span.set_attribute(f"marshal.{key}", value)
+                self._write_fields(span, data)
+
+    def _write_fields(self, span: trace.Span, data: dict[str, Any]) -> None:
+        for key, value in data.items():
+            if key not in ("kind", "principal_id", "on_behalf_of", "run_id", "parent_run_id") and _is_span_attr_safe(value):
+                span.set_attribute(f"marshal.{key}", value)
 
     def _write_retrieval(self, span: trace.Span, data: dict[str, Any]) -> None:
         span.set_attribute("marshal.retrieval.query", data["query"])
@@ -126,6 +129,11 @@ class OpenTelemetryAuditSink(AuditSink):
         span.set_attribute("gen_ai.usage.input_tokens", data["prompt_tokens"])
         span.set_attribute("gen_ai.usage.output_tokens", data["completion_tokens"])
 
+    def _write_model_outcome(self, span: trace.Span, data: dict[str, Any]) -> None:
+        self._write_fields(span, data)
+        if data.get("ttft_ms") is not None:
+            span.set_attribute("gen_ai.response.time_to_first_chunk", data["ttft_ms"] / 1000)  # seconds, per semconv
+
     def _write_sensitive_data(self, span: trace.Span, data: dict[str, Any]) -> None:
         span.set_attribute("marshal.sensitive.surface", data["surface"])
         span.set_attribute("marshal.sensitive.location", data["location"])
@@ -155,6 +163,7 @@ class OpenTelemetryAuditSink(AuditSink):
         "tool_call": _write_tool_call,
         "model_call": _write_model_call,
         "model_usage": _write_model_usage,
+        "model_outcome": _write_model_outcome,
         "sensitive_data": _write_sensitive_data,
         "egress": _write_egress,
         "mcp_tool_definition": _write_mcp_tool_definition,

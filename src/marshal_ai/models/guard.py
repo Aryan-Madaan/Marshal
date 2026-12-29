@@ -60,13 +60,16 @@ register_entry_type("model_call", ModelCallEntry)
 class ModelUsageEntry:
     """A record of actual usage reported after a real call completed —
     separate from `ModelCallEntry` (the routing decision) since usage is
-    only known after the fact, often well after resolution happened."""
+    only known after the fact, often well after resolution happened.
+    `estimated` marks counts the provider never sent (a stream abandoned
+    early, or a server that omits usage)."""
 
     timestamp: float
     principal_id: str
     model: str
     prompt_tokens: int
     completion_tokens: int
+    estimated: bool = False
     on_behalf_of: list[str] = field(default_factory=list)
     run_id: Optional[str] = field(default_factory=current_run_id)
     parent_run_id: Optional[str] = field(default_factory=current_parent_run_id)
@@ -88,7 +91,8 @@ class ModelOutcomeEntry:
     short category (`"timeout"`, `"rate_limited"`, `"server_error"`,
     `"connection_error"`, `"other"`) — never a raw exception message,
     same discipline `SensitiveDataEntry.findings` already applies to
-    what's safe to persist in an audit trail."""
+    what's safe to persist in an audit trail. `ttft_ms` is the time to the
+    first output of a streamed call."""
 
     timestamp: float
     principal_id: str
@@ -96,6 +100,7 @@ class ModelOutcomeEntry:
     success: bool
     latency_ms: Optional[float] = None
     error: Optional[str] = None
+    ttft_ms: Optional[float] = None
     on_behalf_of: list[str] = field(default_factory=list)
     run_id: Optional[str] = field(default_factory=current_run_id)
     parent_run_id: Optional[str] = field(default_factory=current_parent_run_id)
@@ -215,7 +220,8 @@ class ModelGuard:
         return self._policy.fallback_chain(request)
 
     def record_usage(
-        self, principal: Principal, model: str, prompt_tokens: int, completion_tokens: int
+        self, principal: Principal, model: str, prompt_tokens: int, completion_tokens: int,
+        *, estimated: bool = False,
     ) -> None:
         """Report actual token usage after a real call completes, so
         budget-tracking policies (e.g. `BudgetPolicy`) can update spend —
@@ -233,6 +239,7 @@ class ModelGuard:
                 model=model,
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
+                estimated=estimated,
             )
         )
 
@@ -243,6 +250,8 @@ class ModelGuard:
         success: bool,
         latency_ms: Optional[float] = None,
         error: Optional[str] = None,
+        *,
+        ttft_ms: Optional[float] = None,
     ) -> None:
         """Report whether a real call attempt to `model` succeeded, so
         reliability-tracking policies (e.g. `CircuitBreakerPolicy`) can
@@ -263,5 +272,6 @@ class ModelGuard:
                 success=success,
                 latency_ms=latency_ms,
                 error=error,
+                ttft_ms=ttft_ms,
             )
         )

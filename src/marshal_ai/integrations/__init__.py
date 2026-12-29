@@ -39,11 +39,50 @@ google-genai 3.x):
 - anthropic: `messages.create/parse/stream` and `beta.messages.*`.
 - google-genai: `models.generate_content` and `generate_content_stream`.
 
-`stream()`-style methods are governed *before* the call (model routing,
-prompt scanning, hosted-tool and egress checks); usage and outcome aren't
-auto-reported for them, since the real request happens inside the
-returned stream. `patched_methods()` lists exactly what's patched, so a
-deployment can assert coverage at startup instead of assuming it.
+`patched_methods()` lists exactly what's patched, so a deployment can
+assert coverage at startup instead of assuming it.
+
+Streams (`create(stream=True)`, the `stream()` managers and
+`generate_content_stream`) are governed like any other call, reported once
+when the stream ends rather than when the method returns:
+
+- chunks pass through unchanged and unbuffered; openai and anthropic
+  callers still get the SDK's own stream object, helpers included.
+- usage, outcome (success, or the classified error if the stream raises),
+  total latency and time to first token are recorded, and the text received
+  is scanned and egress-checked. Text is only retained for that if a
+  scanner or egress allowlist is configured. A stream closed or dropped
+  early counts as a success.
+- openai chat completions only reports usage on request, so
+  `stream_options={"include_usage": True}` is added when the caller didn't
+  set it, and the extra usage-only chunk is withheld from the caller.
+- without the provider's final count (abandoned early, or a server that
+  sends none) usage is estimated at ~4 characters per token and the audit
+  entry says `estimated`.
+- a stream that is dropped without being read to the end or closed (and a
+  Google stream that is closed early) is counted by the next governed call,
+  or at exit, once Python has collected it.
+- resuming a response with `responses.stream(response_id=)` isn't reported
+  again: it makes no new model call.
+
+`.with_raw_response` and `.with_streaming_response` (openai and anthropic,
+`create` and `parse`) are accounted for too — frameworks such as
+langchain-openai make ordinary calls through them:
+
+- a body the SDK already read is parsed right away (`parse()` caches, so the
+  caller gets the same object); if that fails, usage is estimated.
+- an unread body (`stream=True`, or `.with_streaming_response`) is never read
+  on the caller's behalf. It's accounted for when the caller calls `parse()`.
+  Otherwise usage is an estimate, recorded when the response is closed or
+  collected: the prompt, plus the size of any non-streamed body downloaded.
+  So reading a stream's raw bytes yourself doesn't count its completion
+  tokens, and skips completion scanning.
+- `stream_options` is added for `.with_raw_response` streams, so raw lines
+  include the usage-only chunk; `.with_streaming_response` requests are left
+  as written, so their usage is an estimate unless you ask for it.
+
+A `with_raw_response` wrapper taken from the SDK before `enable()` still holds
+the unpatched method and isn't governed.
 
 What gets governed on each call: the requested `model` on every
 outbound call, substituted for whatever the guard resolves it to, with
@@ -54,9 +93,7 @@ like `CircuitBreakerPolicy` see real deployment health, not just static
 routing config. A failure is classified into a short category (timeout,
 rate-limited, connection error, server error) from the real SDK exception
 raised, then **re-raised unchanged** — this layer only ever observes a
-failure, it never swallows or alters one. Time-to-first-token isn't
-covered yet: that requires wrapping a streaming response's own iterator,
-which this layer doesn't handle yet — see `ideas.md`. It deliberately
+failure, it never swallows or alters one. It deliberately
 does *not* attempt to intercept tool-call execution here — that happens
 inside each framework's own dispatch code, which SDK patching can't
 honestly reach. Tool calls are governed through each framework's native
@@ -107,11 +144,22 @@ import contextvars
 import hashlib
 import inspect
 import re
+import sys
 import time
 from typing import Any, Callable, Iterable, Optional, Union
 
 from marshal_ai.egress import EgressAllowlist, host_of, write_egress_finding
 from marshal_ai.integrations._governor import GovernorResult, ToolGovernor
+from marshal_ai.integrations._streams import (
+    CHUNK_READERS,
+    GovernedStreamManager,
+    StreamAccount,
+    arelay,
+    flush_dropped,
+    instrument,
+    relay,
+    watch_response,
+)
 from marshal_ai.models import ModelCallDenied, ModelCallEntry, ModelGuard
 from marshal_ai.policy import Principal
 from marshal_ai.sensitive import DEFAULT_BLOCK_DETECTORS, SensitiveDataScanner, write_finding
@@ -126,51 +174,6 @@ _patched: list[tuple[object, str, Callable]] = []  # (cls, attr_name, original) 
 # call must pass straight through: the request was already governed, and
 # governing it again would re-resolve an already-resolved model name.
 _IN_GOVERNED_CALL: contextvars.ContextVar[bool] = contextvars.ContextVar("marshal_in_governed_call", default=False)
-
-
-class _GovernedStream:
-    """Wraps a stream/stream-manager returned by a governed `stream()`
-    call so the SDK's own deferred request (made when the manager is
-    entered) runs inside the governed context. Everything else is
-    forwarded to the real object."""
-
-    def __init__(self, inner: Any) -> None:
-        self._inner = inner
-
-    def __getattr__(self, item: str) -> Any:
-        return getattr(self._inner, item)
-
-    def __enter__(self):
-        token = _IN_GOVERNED_CALL.set(True)
-        try:
-            return self._inner.__enter__()
-        finally:
-            _IN_GOVERNED_CALL.reset(token)
-
-    def __exit__(self, *exc):
-        return self._inner.__exit__(*exc)
-
-    async def __aenter__(self):
-        token = _IN_GOVERNED_CALL.set(True)
-        try:
-            return await self._inner.__aenter__()
-        finally:
-            _IN_GOVERNED_CALL.reset(token)
-
-    async def __aexit__(self, *exc):
-        return await self._inner.__aexit__(*exc)
-
-    def __iter__(self):
-        return iter(self._inner)
-
-    def __aiter__(self):
-        return self._inner.__aiter__()
-
-
-def _wrap_stream(result: Any) -> Any:
-    if hasattr(result, "__enter__") or hasattr(result, "__aenter__"):
-        return _GovernedStream(result)
-    return result
 
 
 def _resolve_principal(source: PrincipalSource) -> Principal:
@@ -362,6 +365,18 @@ def _classify_openai_or_anthropic_error(exc: BaseException, provider: str) -> st
     if isinstance(exc, sdk.APIStatusError):
         status = getattr(exc, "status_code", None) or 0
         return "server_error" if status >= 500 else "other"
+    return _classify_transport_error(exc)
+
+
+def _classify_transport_error(exc: BaseException) -> str:
+    """A connection lost mid-stream can surface as the HTTP library's own
+    exception, unwrapped by the SDK."""
+    for name in ("httpx2", "httpx"):
+        transport = sys.modules.get(name)
+        if transport is not None and isinstance(exc, transport.TimeoutException):
+            return "timeout"
+        if transport is not None and isinstance(exc, transport.TransportError):
+            return "connection_error"
     return "other"
 
 
@@ -389,7 +404,7 @@ def _classify_google_error(exc: BaseException) -> str:
             return "rate_limited"
         if code >= 500:
             return "server_error"
-    return "other"
+    return _classify_transport_error(exc)
 
 
 def _classify_error(exc: BaseException, provider: str) -> str:
@@ -556,9 +571,9 @@ _PROVIDER_ADAPTERS: dict[str, tuple[ExtractPromptText, ExtractText, ReportUsage,
 }
 
 # (module, class, method, adapter, mode) for every entry point patched.
-# "full" = pre-call governance + usage/outcome/completion reporting;
-# "pre_call" = governance before the call only (stream managers, whose
-# real request happens later, inside the returned object).
+# "full" = the method returns the response (or, with `stream=True`, the
+# stream); "stream" = it returns a stream manager or lazy generator, whose
+# real request happens later, inside the returned object.
 _PATCH_TABLE: dict[str, list[tuple[str, str, str, str, str]]] = {
     "openai": [
         (mod, cls, method, adapter, mode)
@@ -567,18 +582,18 @@ _PATCH_TABLE: dict[str, list[tuple[str, str, str, str, str]]] = {
             ("openai.resources.responses.responses", "openai_responses", ("Responses", "AsyncResponses")),
         )
         for cls in classes
-        for method, mode in (("create", "full"), ("parse", "full"), ("stream", "pre_call"))
+        for method, mode in (("create", "full"), ("parse", "full"), ("stream", "stream"))
     ],
     "anthropic": [
         (mod, cls, method, "anthropic", mode)
         for mod in ("anthropic.resources.messages.messages", "anthropic.resources.beta.messages.messages")
         for cls in ("Messages", "AsyncMessages")
-        for method, mode in (("create", "full"), ("parse", "full"), ("stream", "pre_call"))
+        for method, mode in (("create", "full"), ("parse", "full"), ("stream", "stream"))
     ],
     "google": [
         ("google.genai.models", cls, method, "google", mode)
         for cls in ("Models", "AsyncModels")
-        for method, mode in (("generate_content", "full"), ("generate_content_stream", "pre_call"))
+        for method, mode in (("generate_content", "full"), ("generate_content_stream", "stream"))
     ],
 }
 
@@ -665,6 +680,7 @@ def _make_wrapper(
     provider = "openai" if adapter.startswith("openai") else adapter
 
     def _before(kwargs: dict) -> Principal:
+        flush_dropped()  # so budgets see what abandoned streams spent
         principal = _resolve_principal(principal_source)
         requested = kwargs.get("model")
         _scan_prompt_or_raise(
@@ -675,15 +691,23 @@ def _make_wrapper(
             kwargs["model"] = guard.resolve(principal, requested, _request_context(kwargs, extract_prompt_text))
         return principal
 
-    def _after(principal: Principal, response, kwargs: dict) -> None:
-        report_usage(guard, principal, response)
-        text = extract_completion_text(response)
-        _scan_completion(scanner, guard, principal, kwargs.get("model"), text)
+    def _check_completion(principal: Principal, model: Optional[str], text: str) -> None:
+        _scan_completion(scanner, guard, principal, model, text)
         if egress is not None and text:
             findings = egress.check(text)
-            write_egress_finding(
-                guard.audit_log, principal, "model_completion", kwargs.get("model") or "?", findings, "audited_only"
-            )
+            write_egress_finding(guard.audit_log, principal, "model_completion", model or "?", findings, "audited_only")
+
+    def _after(principal: Principal, response, kwargs: dict) -> None:
+        text = extract_completion_text(response)
+        usage = getattr(response, "usage_metadata" if provider == "google" else "usage", None)
+        served = getattr(response, "model_version" if provider == "google" else "model", None)
+        if usage is not None and served is not None:
+            report_usage(guard, principal, response)
+        elif model := served or kwargs.get("model"):
+            # Some compatible servers send no usage: estimate, or budgets would never see the call.
+            prompt_tokens = _request_context(kwargs, extract_prompt_text)["estimated_prompt_tokens"]
+            guard.record_usage(principal, model, prompt_tokens, (len(text or "") + 3) // 4, estimated=True)
+        _check_completion(principal, kwargs.get("model"), text)
 
     def _record(principal: Principal, resolved_model, start: float, exc: Optional[BaseException]) -> None:
         if resolved_model is None:
@@ -697,40 +721,135 @@ def _make_wrapper(
                 latency_ms=latency_ms, error=_classify_error(exc, provider),
             )
 
+    def _account(principal: Principal, kwargs: dict, start: Optional[float], ask_usage: bool) -> StreamAccount:
+        """For a response not in hand when the method returns. Call before the
+        request is made: `ask_usage` may add `stream_options`."""
+        hide_usage_chunk = False
+        if ask_usage and adapter == "openai":
+            options = kwargs.get("stream_options") or {}
+            if "include_usage" not in options:
+                kwargs["stream_options"] = {**options, "include_usage": True}
+                hide_usage_chunk = True
+
+        def report(account: StreamAccount) -> None:
+            model = account.model or account.resolved_model
+            whole = account.response
+            if getattr(whole, "usage", None) is not None and getattr(whole, "model", None) is not None:
+                report_usage(guard, principal, whole)
+            # A stream that failed before its first chunk consumed nothing.
+            elif model is not None and (account.received or account.error is None):
+                prompt_tokens, completion_tokens, estimated = account.usage()
+                guard.record_usage(principal, model, prompt_tokens, completion_tokens, estimated=estimated)
+            if account.resolved_model is not None:
+                guard.record_outcome(
+                    principal, account.resolved_model, success=account.error is None,
+                    latency_ms=account.latency_ms, error=account.error, ttft_ms=account.ttft_ms,
+                )
+            separator = "" if adapter == "openai_responses" else "\n"
+            text = account.text(separator) if whole is None else extract_completion_text(whole)
+            _check_completion(principal, account.resolved_model or account.model, text)
+
+        return StreamAccount(
+            read=CHUNK_READERS[adapter],
+            report=report,
+            classify=lambda exc: _classify_error(exc, provider),
+            resolved_model=kwargs.get("model"),
+            estimated_prompt_tokens=_request_context(kwargs, extract_prompt_text)["estimated_prompt_tokens"],
+            keep_text=scanner is not None or egress is not None,
+            hide_usage_chunk=hide_usage_chunk,
+            start=start,
+        )
+
+    def _stream_types() -> tuple[type, ...]:
+        sdk = sys.modules.get(provider)
+        return (sdk.Stream, sdk.AsyncStream) if provider != "google" and sdk is not None else ()
+
+    def _pending(principal: Principal, kwargs: dict, start: float) -> tuple[Optional[str], Optional[StreamAccount]]:
+        """(raw-response mode, account) — both None for an ordinary call."""
+        # Set by `.with_raw_response` ("true"/"raw") and
+        # `.with_streaming_response` ("stream"), whose body is often forwarded
+        # as-is: that one's request is left as the caller made it.
+        raw = (kwargs.get("extra_headers") or {}).get("X-Stainless-Raw-Response")
+        streamed = bool(kwargs.get("stream"))
+        if not raw and not streamed:
+            return None, None
+        return raw, _account(principal, kwargs, start, streamed and raw != "stream")
+
+    def _deferred(response: Any, account: Optional[StreamAccount], raw: Optional[str], kwargs: dict) -> bool:
+        """True if `account` will report this response once it's been read."""
+        if account is None:
+            return False
+        if raw is None:
+            if not isinstance(response, _stream_types()):
+                return False
+            instrument(response, account)
+        elif raw == "stream" or kwargs.get("stream"):
+            watch_response(response, account, _stream_types(), bool(kwargs.get("stream")))
+        else:
+            return False
+        return True
+
+    def _read_raw(account: StreamAccount, response: Any, parsed: Any) -> None:
+        """A raw response whose body the SDK has already read."""
+        account.response = parsed
+        if parsed is None:  # unparseable: estimate from its size, never nothing
+            account.chars = len(response.http_response.content)
+        account.received = True
+        account.finish()
+
     # Decided from the real method, not from which class it's on: e.g.
     # openai's AsyncCompletions.stream is a plain function returning an
-    # async stream manager, not a coroutine function.
-    is_async = inspect.iscoroutinefunction(original)
+    # async stream manager, not a coroutine function. Unwrapped, because the
+    # SDKs' argument-checking decorator hides that `create` is one.
+    is_async = inspect.iscoroutinefunction(inspect.unwrap(original))
 
-    # Reports every real call *attempt* (success or failure) on "full"
-    # methods — what lets CircuitBreakerPolicy see actual deployment
-    # health. A call denied during `_before` reports nothing: a
-    # governance denial isn't a deployment failure.
-    if mode == "pre_call":
+    # Reports every real call *attempt* (success or failure) — what lets
+    # CircuitBreakerPolicy see actual deployment health. A call denied
+    # during `_before` reports nothing: a governance denial isn't a
+    # deployment failure.
+    if mode == "stream":
+        def _opening(kwargs: dict) -> Optional[StreamAccount]:
+            principal = _before(kwargs)
+            # `responses.stream(response_id=...)` re-reads an existing response.
+            return None if "response_id" in kwargs else _account(principal, kwargs, None, True)
+
+        def _governed(result: Any, account: Optional[StreamAccount]) -> Any:
+            if provider == "google":  # a generator: nothing is sent until it's read
+                return (arelay if hasattr(result, "__anext__") else relay)(result, account)
+            if hasattr(result, "__enter__") or hasattr(result, "__aenter__"):
+                return GovernedStreamManager(result, _IN_GOVERNED_CALL, account)
+            return result
+
         if is_async:
-            async def pre_call_wrapper(self, *args, **kwargs):
+            async def async_stream_wrapper(self, *args, **kwargs):
                 if _IN_GOVERNED_CALL.get():
                     return await original(self, *args, **kwargs)
-                _before(kwargs)
+                account = _opening(kwargs)
                 token = _IN_GOVERNED_CALL.set(True)
                 try:
-                    return _wrap_stream(await original(self, *args, **kwargs))
+                    result = await original(self, *args, **kwargs)
+                except Exception as exc:
+                    if account is not None:
+                        account.finish(exc)
+                    raise
                 finally:
                     _IN_GOVERNED_CALL.reset(token)
+                return _governed(result, account)
 
-            return pre_call_wrapper
+            return async_stream_wrapper
 
-        def pre_call_sync_wrapper(self, *args, **kwargs):
+        def stream_wrapper(self, *args, **kwargs):
             if _IN_GOVERNED_CALL.get():
                 return original(self, *args, **kwargs)
-            _before(kwargs)
+            account = _opening(kwargs)
             token = _IN_GOVERNED_CALL.set(True)
             try:
-                return _wrap_stream(original(self, *args, **kwargs))
+                result = original(self, *args, **kwargs)
             finally:
                 _IN_GOVERNED_CALL.reset(token)
+            return _governed(result, account)
 
-        return pre_call_sync_wrapper
+        return stream_wrapper
 
     if is_async:
         async def wrapper(self, *args, **kwargs):
@@ -739,6 +858,7 @@ def _make_wrapper(
             principal = _before(kwargs)
             resolved_model = kwargs.get("model")
             start = time.monotonic()
+            raw, account = _pending(principal, kwargs, start)
             token = _IN_GOVERNED_CALL.set(True)
             try:
                 response = await original(self, *args, **kwargs)
@@ -747,6 +867,17 @@ def _make_wrapper(
                 raise
             finally:
                 _IN_GOVERNED_CALL.reset(token)
+            if _deferred(response, account, raw, kwargs):
+                return response
+            if account is not None and raw:
+                try:
+                    parsed = response.parse()  # cached: the caller's parse() gets this object
+                    if inspect.isawaitable(parsed):
+                        parsed = await parsed
+                except Exception:
+                    parsed = None
+                _read_raw(account, response, parsed)
+                return response
             _record(principal, resolved_model, start, None)
             _after(principal, response, kwargs)
             return response
@@ -759,6 +890,7 @@ def _make_wrapper(
         principal = _before(kwargs)
         resolved_model = kwargs.get("model")
         start = time.monotonic()
+        raw, account = _pending(principal, kwargs, start)
         token = _IN_GOVERNED_CALL.set(True)
         try:
             response = original(self, *args, **kwargs)
@@ -767,6 +899,15 @@ def _make_wrapper(
             raise
         finally:
             _IN_GOVERNED_CALL.reset(token)
+        if _deferred(response, account, raw, kwargs):
+            return response
+        if account is not None and raw:
+            try:
+                parsed = response.parse()  # cached: the caller's parse() gets this object
+            except Exception:
+                parsed = None
+            _read_raw(account, response, parsed)
+            return response
         _record(principal, resolved_model, start, None)
         _after(principal, response, kwargs)
         return response
@@ -912,6 +1053,7 @@ def disable_all() -> None:
     """Restore every method `enable()`/`enable_openai()`/`enable_anthropic()`/
     `enable_google()` patched, in reverse order. Mainly for tests — most
     processes that call `enable()` want it on for the process lifetime."""
+    flush_dropped()
     while _patched:
         cls, attr_name, original = _patched.pop()
         setattr(cls, attr_name, original)
