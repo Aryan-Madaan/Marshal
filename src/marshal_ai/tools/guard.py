@@ -222,6 +222,13 @@ class ToolGuard:
             )
         )
 
+    def _context(self, context: Optional[dict[str, Any]]) -> dict[str, Any]:
+        """The server a tool came from is the guard's to state, not the
+        caller's: policies and grants scope by it."""
+        if self._mcp_server is None:
+            return context or {}
+        return {**(context or {}), "mcp_server": self._mcp_server}
+
     def authorize(
         self,
         principal: Principal,
@@ -243,7 +250,7 @@ class ToolGuard:
             arguments=arguments,
             principal=principal,
             risk_tier=risk_tier,
-            context=context or {},
+            context=self._context(context),
         )
         # Fail closed: a policy that raises is a denial, never an
         # accidental allow. Audited with the exception type only — never
@@ -341,7 +348,7 @@ class ToolGuard:
         a `ToolOutcomeEntry`."""
         request = ToolCallRequest(
             tool_name=self._tool_name, arguments=arguments, principal=principal,
-            risk_tier=risk_tier, context=context or {},
+            risk_tier=risk_tier, context=self._context(context),
         )
         try:
             self._policy.record_outcome(request, success, latency_ms, error)

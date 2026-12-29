@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Literal, Optional
 
 from marshal_ai.models.base import (
@@ -66,8 +66,7 @@ class AllowlistModelPolicy(ModelPolicy):
             return ModelDecision(
                 "deny",
                 None,
-                f"no candidate for {request.logical_name!r} that principal "
-                f"{request.principal.id!r} qualifies for",
+                f"no candidate for {request.logical_name!r} this principal qualifies for",
             )
         chosen = qualifying[0]
         return ModelDecision(
@@ -154,8 +153,7 @@ class BudgetPolicy(ModelPolicyWrapper):
             return ModelDecision(
                 "deny",
                 None,
-                f"budget exceeded for {request.principal.id!r}: "
-                f"${spent:.4f} >= ${self._limit_usd:.4f}",
+                f"budget exceeded: ${spent:.4f} >= ${self._limit_usd:.4f}",
             )
         if self._enforce_estimates:
             estimate = self._estimated_cost(decision.resolved_model, request.context)
@@ -163,8 +161,8 @@ class BudgetPolicy(ModelPolicyWrapper):
                 return ModelDecision(
                     "deny",
                     None,
-                    f"estimated cost ${estimate:.4f} would exceed the budget for "
-                    f"{request.principal.id!r}: ${spent:.4f} spent of ${self._limit_usd:.4f}",
+                    f"estimated cost ${estimate:.4f} would exceed the budget: "
+                    f"${spent:.4f} spent of ${self._limit_usd:.4f}",
                 )
         return decision
 
@@ -201,7 +199,12 @@ def _first_compliant(
     `AllowlistModelPolicy.fallback_chain` establishes for its own
     attribute gate, applied consistently to every later constraint
     stacked on top of it.
+
+    Asks with `peek`, because this is a second look at a call that was
+    already counted: without it, a rate limit underneath would charge two
+    or more hits per call.
     """
+    request = replace(request, peek=True)
     decision = base.resolve(request)
     if decision.outcome != "allow":
         return []
@@ -513,11 +516,12 @@ class ModelRateLimitPolicy(ModelPolicyWrapper):
         self._name = state_name
 
     def resolve(self, request: ModelCallRequest) -> ModelDecision:
-        count = self._state.hit(f"{self._name}:{request.principal.id}", self._window_seconds)
+        key = f"{self._name}:{request.principal.id}"
+        count = (self._state.count if request.peek else self._state.hit)(key, self._window_seconds)
         if count > self._max_calls:
             return ModelDecision(
                 "deny", None,
-                f"model rate limit exceeded for {request.principal.id!r}: {count} calls within "
+                f"model rate limit exceeded: {count} calls within "
                 f"{self._window_seconds:.0f}s (limit {self._max_calls})",
             )
         return self._base.resolve(request)
@@ -555,10 +559,10 @@ class ModelRunawayPolicy(ModelPolicyWrapper):
         if self.is_tripped(principal_id):
             return ModelDecision(
                 "deny", None,
-                f"model runaway breaker tripped for {principal_id!r} — requires a human reset()",
+                "model runaway breaker tripped — requires a human reset()",
             )
         prompt = request.context.get("prompt_fingerprint")
-        if isinstance(prompt, str):
+        if isinstance(prompt, str) and not request.peek:
             count = self._state.hit(
                 self._key("calls", principal_id), self._window_seconds, fingerprint(request.logical_name, prompt)
             )
@@ -566,7 +570,7 @@ class ModelRunawayPolicy(ModelPolicyWrapper):
                 self._state.add_members(self._key("tripped", principal_id), ["tripped"])
                 return ModelDecision(
                     "deny", None,
-                    f"model runaway breaker tripped for {principal_id!r}: {count} identical prompts to "
+                    f"model runaway breaker tripped: {count} identical prompts to "
                     f"{request.logical_name!r} within {self._window_seconds:.0f}s "
                     f"(threshold {self._threshold}) — requires a human reset()",
                 )

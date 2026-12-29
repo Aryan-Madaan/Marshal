@@ -188,7 +188,10 @@ def _agents(principal: Principal) -> list[str]:
 
 
 def _blocked(record: QuarantineRecord) -> str:
-    return f"{record.kind} {record.name!r} is quarantined by {record.by}: {record.reason}"
+    # No agent or operator ids: this text is audited, and a pseudonymizing
+    # sink can't rewrite free text. The quarantine entry says who and by whom.
+    what = "agent" if record.kind == "agent" else f"{record.kind} {record.name!r}"
+    return f"{what} is quarantined: {record.reason}"
 
 
 class QuarantineToolPolicy(ToolPolicyWrapper):

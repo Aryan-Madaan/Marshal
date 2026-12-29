@@ -7,6 +7,7 @@ import marshal_ai.integrations as marshal_integrations
 from marshal_ai import (
     AllowlistModelPolicy,
     BudgetPolicy,
+    CircuitBreakerPolicy,
     InMemoryAuditSink,
     ModelCallDenied,
     ModelCandidate,
@@ -14,6 +15,8 @@ from marshal_ai import (
     ModelRateLimitPolicy,
     ModelRunawayPolicy,
     Principal,
+    ResidencyPolicy,
+    RetentionPolicy,
 )
 
 ROUTES = AllowlistModelPolicy({"chat": [ModelCandidate("gpt-real")]})
@@ -114,3 +117,27 @@ def test_a_real_sdk_retry_loop_trips_the_runaway_breaker():
     client.chat.completions.create(model="chat", messages=messages)
     with pytest.raises(ModelCallDenied, match="runaway"):
         client.chat.completions.create(model="chat", messages=messages)
+
+
+@pytest.mark.parametrize("list_fallbacks", [False, True])
+@pytest.mark.parametrize("wrap", [
+    lambda base: CircuitBreakerPolicy(base, 3, 60),
+    lambda base: RetentionPolicy(base, {"a": 30, "b": 0}),
+    lambda base: ResidencyPolicy(base, {"EU": {"b": "adequacy"}}),
+])
+def test_a_call_is_counted_once_under_a_filtering_policy(wrap, list_fallbacks):
+    routes = AllowlistModelPolicy({"fast": [ModelCandidate("a"), ModelCandidate("b")]})
+    context = {"max_retention_days": 0, "jurisdiction": "EU", "prompt_fingerprint": "f" * 64}
+    limits = [
+        ModelRateLimitPolicy(routes, max_calls=4, window_seconds=60),
+        ModelRunawayPolicy(routes, identical_call_threshold=5, window_seconds=60),
+    ]
+    for limited in limits:
+        guard = ModelGuard(wrap(limited), InMemoryAuditSink())
+        for _ in range(4):
+            guard.resolve(Principal("bot"), "fast", context)
+            if list_fallbacks:
+                guard.fallback_chain(Principal("bot"), "fast", context)
+        with pytest.raises(ModelCallDenied):
+            guard.resolve(Principal("bot"), "fast", context)
+        assert guard.fallback_chain(Principal("bot"), "fast", context) == []

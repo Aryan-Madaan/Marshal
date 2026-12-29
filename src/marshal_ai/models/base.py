@@ -15,11 +15,16 @@ class ModelCallRequest:
     """A request to resolve a *logical* model name (e.g.
     "default-chat-model") to a real one. `context` carries whatever your
     policy needs to decide — e.g. {"contains_pii": True} — Marshal doesn't
-    interpret it, your policy does."""
+    interpret it, your policy does.
+
+    `peek` means "which candidates would qualify", not a new call: a policy
+    that counts calls must still deny if its limit is already exceeded, but
+    must not count this one."""
 
     logical_name: str
     principal: Principal
     context: dict[str, Any] = field(default_factory=dict)
+    peek: bool = False
 
 
 @dataclass(frozen=True)

@@ -441,3 +441,20 @@ def test_a2a_agent_card_changes_are_refused_until_re_approved():
 
     pins.approve("a2a", "billing-agent", agent_card_fingerprint(changed.agent_card))
     asyncio.run(interceptor.before(changed))
+
+
+@pytest.mark.parametrize("claimed", [None, "other"])
+def test_policies_see_which_mcp_server_a_governed_call_came_from(claimed):
+    from marshal_ai import ToolDecision, ToolPolicy
+
+    seen = []
+
+    class Recording(ToolPolicy):
+        def evaluate(self, request):
+            seen.append(request.context.get("mcp_server"))
+            return ToolDecision("allow", "ok")
+
+    governor = ToolGovernor(policy=Recording(), principal=Principal("bot"))
+    governor.check("delete", {}, mcp_server="crm", context={"mcp_server": claimed} if claimed else None)
+    governor.check("delete", {})
+    assert seen == ["crm", None]

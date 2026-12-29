@@ -183,7 +183,7 @@ class RateLimitPolicy(ToolPolicyWrapper):
         if count > self._max_calls:
             return ToolDecision(
                 "deny",
-                f"rate limit exceeded for {request.principal.id!r}: {count} calls "
+                f"rate limit exceeded: {count} calls "
                 f"within the last {self._window_seconds:.0f}s (limit {self._max_calls})",
             )
         return self._base.evaluate(request)
@@ -244,8 +244,8 @@ class RunawayAgentPolicy(ToolPolicyWrapper):
         if self.is_tripped(principal_id):
             return ToolDecision(
                 "deny",
-                f"runaway-agent breaker tripped for {principal_id!r} — "
-                f"requires a human reset() before this principal can call anything again",
+                "runaway-agent breaker tripped — "
+                "requires a human reset() before this principal can call anything again",
             )
 
         count = self._state.hit(
@@ -255,7 +255,7 @@ class RunawayAgentPolicy(ToolPolicyWrapper):
             self._state.add_members(self._key("tripped", principal_id), ["tripped"])
             return ToolDecision(
                 "deny",
-                f"runaway-agent breaker tripped for {principal_id!r}: {count} identical "
+                f"runaway-agent breaker tripped: {count} identical "
                 f"calls to {request.tool_name!r} within {self._window_seconds:.0f}s "
                 f"(threshold {self._identical_call_threshold}) — requires a human reset()",
             )

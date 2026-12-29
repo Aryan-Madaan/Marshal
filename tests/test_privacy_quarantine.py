@@ -73,7 +73,7 @@ def test_quarantined_tool_and_agent_are_refused_and_release_restores(tmp_path):
     assert guard.call(Principal("a"), {}) == "sent"
 
     q.quarantine("tool", "wire_transfer", reason="INC-42 suspected misuse", by="oncall@co")
-    with pytest.raises(ToolCallDenied, match="quarantined by oncall@co: INC-42"):
+    with pytest.raises(ToolCallDenied, match="quarantined: INC-42"):
         guard.call(Principal("a"), {})
     q.release("tool", "wire_transfer", by="oncall@co", reason="fixed")
     assert guard.call(Principal("a"), {}) == "sent"
@@ -129,3 +129,30 @@ def test_every_action_needs_who_and_why(tmp_path):
         q.quarantine("planet", "x", reason="r", by="ops")
     with pytest.raises(KeyError):
         q.release("tool", "never-quarantined", by="ops", reason="r")
+
+
+def test_denial_reasons_name_no_agent_or_operator(tmp_path):
+    from marshal_ai import (
+        BudgetPolicy, ModelRateLimitPolicy, ModelRunawayPolicy, RateLimitPolicy, RunawayAgentPolicy,
+    )
+
+    path = tmp_path / "audit.jsonl"
+    sink = PseudonymizingAuditSink(JSONLAuditSink(path), key=KEY)
+    q = Quarantine(tmp_path / "q.db")
+    q.quarantine("agent", "alice@co", reason="INC-42", by="oncall@co")
+    alice, context = Principal("alice@co"), {"prompt_fingerprint": "f" * 64}
+    tools, routes = RiskTierPolicy({"low": "allow"}), AllowlistModelPolicy({"chat": [ModelCandidate("m")]})
+    for policy in (
+        QuarantineToolPolicy(tools, q), RateLimitPolicy(tools, 0, 60), RunawayAgentPolicy(tools, 1, 60),
+    ):
+        for _ in range(2):  # the second runaway denial has its own wording
+            with pytest.raises(ToolCallDenied):
+                ToolGuard(tool=lambda: 1, policy=policy, audit_sink=sink, tool_name="t").call(alice, {})
+    for policy in (
+        QuarantineModelPolicy(routes, q), ModelRateLimitPolicy(routes, 0, 60), ModelRunawayPolicy(routes, 1, 60),
+        BudgetPolicy(routes, {}, 0.0), AllowlistModelPolicy({"chat": [ModelCandidate("m", requires_attribute="x")]}),
+    ):
+        for _ in range(2):
+            with pytest.raises(ModelCallDenied):
+                ModelGuard(policy, sink).resolve(alice, "chat", context)
+    assert "@co" not in path.read_text()
