@@ -23,6 +23,8 @@ Usage:
     python -m marshal_ai.cli alerts ack alerts.db health:tool:wire_transfer --as oncall@company --reason "on it"
     python -m marshal_ai.cli health audit.db --window 900
     python -m marshal_ai.cli inventory audit.jsonl            # Mermaid graph
+    python -m marshal_ai.cli archive audit.db 2026-q1.jsonl.gz --older-than-days 180
+    python -m marshal_ai.cli verify audit.db 2026-q1.jsonl.gz 2026-q2.jsonl.gz
     python -m marshal_ai.cli redteam policies.yaml --send-external send_email --destructive delete_account
     python -m marshal_ai.cli replay audit.db new-policies.yaml --since-hours 168 --fail-on newly_allowed,newly_denied
     python -m marshal_ai.cli replay audit.db new-policies.yaml --principals principals.yaml
@@ -31,9 +33,11 @@ Usage:
 
 `health`, `inventory` and `replay` read a JSONLAuditSink file or a SQLiteAuditSink
 database (`.db`/`.sqlite`). `redteam` exits non-zero when any scenario
-fails, so it can gate CI. `replay` shows what a changed policy file would
-have decided differently on recorded traffic; with `--fail-on` it exits
-non-zero when a listed change occurs, or when there was nothing to compare.
+fails, so it can gate CI; `verify` does when the audit chain (and any
+archives, given oldest first) doesn't check out. `replay` shows what a
+changed policy file would have decided differently on recorded traffic; with
+`--fail-on` it exits non-zero when a listed change occurs, or when there was
+nothing to compare.
 """
 
 from __future__ import annotations
@@ -302,6 +306,60 @@ def cmd_inventory(args: argparse.Namespace) -> None:
     _print_safe_lines(render_mermaid(build_inventory(_open_sink(args.path))))
 
 
+def _existing_sink(path: str):
+    """Opening a mistyped path would create an empty database that verifies."""
+    from marshal_ai.sinks import SQLiteAuditSink
+
+    if not os.path.isfile(path):
+        raise SystemExit(_terminal_safe(f"no such audit database: {path}"))
+    return SQLiteAuditSink(path)
+
+
+def cmd_archive(args: argparse.Namespace) -> None:
+    sink = _existing_sink(args.path)
+    try:
+        result = sink.archive(time.time() - args.older_than_days * 86400, args.to)
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
+        raise SystemExit(_terminal_safe(str(exc)))
+    finally:
+        sink.close()
+    if not result.count:
+        print("nothing old enough to archive")
+        return
+    print(_terminal_safe(f"archived {result.count} records to {result.path}"))
+    print(f"anchor (keep it elsewhere): {result.anchor.count}:{result.anchor.head_hash}")
+
+
+def _anchor(text: str):
+    from marshal_ai.sinks import ChainAnchor
+
+    match = re.fullmatch(r"([0-9]{1,18}):([0-9a-f]{64})", text)
+    if match is None:
+        raise argparse.ArgumentTypeError("expected COUNT:HASH, as `archive` and `verify` print it")
+    return ChainAnchor(int(match[1]), match[2])
+
+
+def cmd_verify(args: argparse.Namespace) -> None:
+    from marshal_ai.sinks import verify_archive
+
+    sink = _existing_sink(args.path)
+    try:
+        # Taken first: a record written meanwhile is then simply not in it.
+        anchor = sink.anchor()
+        result = (
+            verify_archive(*args.archives, sink=sink, anchor=args.anchor)
+            if args.archives
+            else sink.verify(anchor=args.anchor)
+        )
+    finally:
+        sink.close()
+    if not result.ok:
+        where = f" at record {result.broken_at_seq}" if result.broken_at_seq is not None else ""
+        raise SystemExit(_terminal_safe(f"FAILED{where}: {result.reason}"))
+    print(f"ok: {result.checked} records verified")
+    print(f"anchor (keep it elsewhere): {anchor.count}:{anchor.head_hash}")
+
+
 def cmd_redteam(args: argparse.Namespace) -> None:
     from marshal_ai.config import load_policies
     from marshal_ai.redteam import RedTeamTargets, render_redteam_markdown, run_redteam
@@ -511,6 +569,21 @@ def build_parser() -> argparse.ArgumentParser:
     i_parser = subparsers.add_parser("inventory", help="Agents, tools, MCP servers and models as a Mermaid graph")
     i_parser.add_argument("path")
     i_parser.set_defaults(func=cmd_inventory)
+
+    ar_parser = subparsers.add_parser("archive", help="Move old audit records to a compressed archive file")
+    ar_parser.add_argument("path", help="SQLiteAuditSink database")
+    ar_parser.add_argument("to", help="New archive file (.jsonl.gz); never overwritten")
+    ar_parser.add_argument("--older-than-days", type=float, required=True)
+    ar_parser.set_defaults(func=cmd_archive)
+
+    v_parser = subparsers.add_parser("verify", help="Verify an audit database's hash chain, and archives")
+    v_parser.add_argument("path", help="SQLiteAuditSink database")
+    v_parser.add_argument("archives", nargs="*", help="Archive files, oldest first")
+    v_parser.add_argument(
+        "--anchor", type=_anchor, metavar="COUNT:HASH",
+        help="An anchor printed earlier: also catches the newest records being deleted or the file rolled back",
+    )
+    v_parser.set_defaults(func=cmd_verify)
 
     r_parser = subparsers.add_parser("redteam", help="Run the deterministic attack battery against a policy file")
     r_parser.add_argument("path", help="policies.yaml / .json")

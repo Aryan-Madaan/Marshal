@@ -45,6 +45,8 @@ from typing import Any, Optional
 
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, is_denied, register_entry_type
+from marshal_ai.privacy import PseudonymizingAuditSink
+from marshal_ai.sinks import SQLiteAuditSink
 
 __all__ = [
     "HealthReport", "HealthThresholds", "HeartbeatEntry", "assess", "record_heartbeat", "register_trip_marker",
@@ -155,7 +157,10 @@ def assess(
     def acc(kind: str, name: str) -> _Acc:
         return subjects.setdefault((kind, name), _Acc())
 
-    for entry in sink.all_entries():
+    # Alerting calls this every minute: from SQLite, read the window rather than the years before it.
+    store = sink.inner if isinstance(sink, PseudonymizingAuditSink) else sink
+    entries = store._entries_for_assess(since) if isinstance(store, SQLiteAuditSink) else sink.all_entries()
+    for entry in entries:
         data = entry.to_dict()
         kind, ts, agent = data["kind"], entry.timestamp, entry.principal_id
         in_window = ts >= since

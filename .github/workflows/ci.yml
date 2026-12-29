@@ -61,7 +61,7 @@ jobs:
           done
 
   integration:
-    name: connectors and shared state against real MongoDB Atlas (local), pgvector and Redis
+    name: connectors, shared state and audit against real MongoDB Atlas (local), pgvector and Redis
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -100,9 +100,9 @@ jobs:
         with:
           enable-cache: false
       - run: uv sync --locked --extra dev --python 3.13
-      - name: Connector and shared-state tests (none may skip here)
+      - name: Connector, shared-state and Postgres audit tests (none may skip here)
         run: |
-          uv run --no-sync pytest tests/test_connectors.py tests/test_state.py -rs | tee connector-results.txt
+          uv run --no-sync pytest tests/test_connectors.py tests/test_state.py tests/test_sinks_postgres.py -rs | tee connector-results.txt
           if grep -q SKIPPED connector-results.txt; then echo "a real-backend test skipped"; exit 1; fi
 
   crewai:
