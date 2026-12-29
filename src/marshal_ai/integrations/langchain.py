@@ -15,6 +15,12 @@ never reaches the tool: by default the model gets an error `ToolMessage`
 explaining the refusal (so the agent can recover or tell the user);
 `on_deny="raise"` raises `ToolCallDenied` out of the agent run instead.
 
+What the tool returns goes through the policy's `inspect_result` before
+the model reads it: the `ToolMessage`'s content (or a whole `Command`) is
+rewritten, or replaced by an error message naming why it was withheld
+(`ToolResultBlocked` with `on_deny="raise"`). `ToolMessage.artifact` never
+reaches the model and is left as the tool returned it.
+
 Requires `langchain>=1.0` (the `[langchain]` extra).
 """
 
@@ -28,7 +34,7 @@ from langchain_core.messages import ToolMessage
 
 from marshal_ai.integrations._governor import GovernorResult, ToolGovernor
 from marshal_ai.policy import Principal
-from marshal_ai.tools import ToolCallDenied
+from marshal_ai.tools import ToolCallDenied, ToolResultBlocked
 
 
 class MarshalToolMiddleware(AgentMiddleware):
@@ -73,6 +79,22 @@ class MarshalToolMiddleware(AgentMiddleware):
             call["name"], call.get("args", {}), not failed, (time.monotonic() - start) * 1000, error, principal
         )
 
+    def _inspect(self, request: Any, call: dict, output: Any) -> Any:
+        principal = self._principal_from_request(request) if self._principal_from_request else None
+        is_message = isinstance(output, ToolMessage)
+        content = output.content if is_message else output
+        try:
+            inspected = self._governor.inspect_result(call["name"], call.get("args", {}), content, principal=principal)
+        except ToolResultBlocked as exc:
+            if self._on_deny == "raise":
+                raise
+            return ToolMessage(
+                content=str(exc), tool_call_id=call.get("id") or "", name=call["name"], status="error"
+            )
+        if inspected is content:
+            return output
+        return output.model_copy(update={"content": inspected}) if is_message else inspected
+
     def wrap_tool_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
         result, call = self._check(request)
         if not result.allowed:
@@ -84,7 +106,7 @@ class MarshalToolMiddleware(AgentMiddleware):
             self._report(request, call, start, None, exc)
             raise
         self._report(request, call, start, output, None)
-        return output
+        return self._inspect(request, call, output)
 
     async def awrap_tool_call(self, request: Any, handler: Callable[[Any], Any]) -> Any:
         result, call = self._check(request)
@@ -97,4 +119,4 @@ class MarshalToolMiddleware(AgentMiddleware):
             self._report(request, call, start, None, exc)
             raise
         self._report(request, call, start, output, None)
-        return output
+        return self._inspect(request, call, output)

@@ -27,6 +27,13 @@ skills, a new endpoint) is refused until re-approved with
 are excluded from the fingerprint (they change with every re-signing
 even when the card doesn't). Use a dedicated `MCPToolPins` for cards.
 
+Responses: `after` puts every response (each streamed event on its own,
+so a secret split across events isn't seen whole) through the policy's
+`inspect_result` as the dict `MessageToDict` gives, and rebuilds the
+message if it was rewritten. A withheld response raises
+`ToolResultBlocked` — the remote agent has already acted. Base64 `raw`
+parts are not decoded.
+
 Uses A2A 1.x's own `ClientCallInterceptor` hook (verified against
 a2a-sdk 1.3: `before(BeforeArgs(input, method, agent_card, ...))`).
 Read-only methods (`get_task`, `list_tasks`, ...) pass through. Requires
@@ -40,7 +47,7 @@ import json
 from typing import Any, Iterable, Optional
 
 from a2a.client import ClientCallInterceptor
-from google.protobuf.json_format import MessageToDict
+from google.protobuf.json_format import MessageToDict, ParseDict
 
 from marshal_ai.integrations._governor import ToolGovernor
 from marshal_ai.mcp import MCPToolPins
@@ -110,4 +117,13 @@ class MarshalA2AInterceptor(ClientCallInterceptor):
             raise ToolCallDenied(f"a2a:{name}", result.reason)
 
     async def after(self, args: Any) -> None:
-        return None
+        response = args.result
+        if not hasattr(response, "DESCRIPTOR"):
+            return
+        name = getattr(args.agent_card, "name", "") or "unknown-agent"
+        view = MessageToDict(response, preserving_proto_field_name=True)
+        inspected = self._governor.inspect_result(
+            f"a2a:{name}", {}, view, context={"a2a_agent": name, "a2a_method": args.method}
+        )
+        if inspected is not view:
+            args.result = ParseDict(inspected, type(response)())

@@ -25,6 +25,15 @@ receives LiteLLM's `UserAPIKeyAuth` and the request data. The default
 uses the key's user id (or key alias), adds `team:<id>` as an attribute,
 and records an `end_user` as `on_behalf_of`.
 
+Tool results: `MarshalToolResultGuardrail` is a second guardrail for the
+MCP gateway, configured with `mode: post_mcp_call`. It is separate because
+LiteLLM routes a guardrail that has `apply_guardrail` away from the
+pre-call hook. The result's text and structured-content strings go through
+the policy's `inspect_result` as one list; raising (a withheld result) makes
+the proxy refuse the response. LiteLLM doesn't hand this hook the key's auth
+object, so the principal comes from the request metadata (user id, or
+"litellm-key"; no team attribute), and images and audio are not seen.
+
 No interactive approvals in a proxy: build the governor with
 `MarshalGuardrail.tool_governor(...)`, whose default approval handler
 declines every `require_approval` decision, unless you supply your own
@@ -135,3 +144,32 @@ class MarshalGuardrail(CustomGuardrail):
         if requested is not None:
             data["model"] = self._model_guard.resolve(principal, requested)
         return data
+
+
+class MarshalToolResultGuardrail(CustomGuardrail):
+    """See the module docstring. `tool_governor` is the same one you give
+    `MarshalGuardrail`."""
+
+    def __init__(
+        self,
+        tool_governor: ToolGovernor,
+        principal_from_key: Callable[[Any, dict], Principal] = default_principal_from_key,
+        **kwargs: Any,
+    ) -> None:
+        kwargs.setdefault("guardrail_name", "marshal-results")
+        super().__init__(**kwargs)
+        self._tool_governor = tool_governor
+        self._principal_from_key = principal_from_key
+
+    async def apply_guardrail(self, inputs: Any, request_data: dict, input_type: str, logging_obj: Any = None) -> Any:
+        if input_type != "response":
+            return inputs
+        metadata = request_data.get("metadata") or (request_data.get("litellm_params") or {}).get("metadata") or {}
+        name = str(request_data.get("mcp_tool_name") or request_data.get("name") or "mcp-tool")
+        texts = inputs.get("texts") or []
+        inspected = self._tool_governor.inspect_result(
+            name, request_data.get("mcp_arguments") or request_data.get("arguments") or {}, texts,
+            principal=self._principal_from_key(None, dict(metadata)),
+            mcp_server=request_data.get("mcp_server_name"),
+        )
+        return inputs if inspected is texts else {**inputs, "texts": inspected}

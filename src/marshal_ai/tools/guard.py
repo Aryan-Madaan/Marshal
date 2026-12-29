@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import inspect
 import logging
 import time
 from dataclasses import asdict, dataclass, field
@@ -22,6 +23,7 @@ from marshal_ai.tools.base import (
     ToolCallRequest,
     ToolDecision,
     ToolPolicy,
+    ToolResultBlocked,
 )
 from marshal_ai.tools.policies import (
     AllowAllTools,
@@ -127,6 +129,32 @@ class ToolOutcomeEntry:
 register_entry_type("tool_outcome", ToolOutcomeEntry)
 
 
+@dataclass(frozen=True)
+class ToolResultEntry:
+    """A tool result that was withheld from the caller after the tool ran.
+    `reason` is the policy's, or an exception *type* name — never anything
+    from the result. In shadow mode nothing is withheld: the entry records
+    what enforce mode would have done, `"rewritten"` when a policy would
+    have changed the result."""
+
+    timestamp: float
+    principal_id: str
+    tool_name: str
+    action: str  # "withheld" | "rewritten" (shadow only)
+    reason: str
+    on_behalf_of: list[str] = field(default_factory=list)
+    run_id: Optional[str] = field(default_factory=current_run_id)
+    parent_run_id: Optional[str] = field(default_factory=current_parent_run_id)
+    mcp_server: Optional[str] = None
+    shadow: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"kind": "tool_result", **asdict(self)}
+
+
+register_entry_type("tool_result", ToolResultEntry)
+
+
 Tool = Callable[..., Any]
 
 
@@ -154,6 +182,13 @@ class ToolGuard:
     policies use. `audit_outcomes=True` additionally writes a
     `ToolOutcomeEntry` per call — off by default so existing audit trails
     keep their shape and volume.
+
+    Results: what the tool returns goes through the policy's
+    `inspect_result`, which may rewrite or withhold it — `call()` does
+    this itself; `inspect_result()` is for results executed elsewhere.
+    An `async def` tool is supported: `call()` then returns a coroutine,
+    so `await guard.call(...)`. Generators are returned as they are, their
+    items uninspected, and an exception's message is not inspected either.
 
     `policy_version` is recorded on every decision entry — pass
     `LoadedPolicies.version` so the trail says exactly which version of a
@@ -377,6 +412,57 @@ class ToolGuard:
             )
         )
 
+    def inspect_result(
+        self,
+        principal: Principal,
+        arguments: dict[str, Any],
+        result: Any,
+        risk_tier: str = "low",
+        context: Optional[dict[str, Any]] = None,
+    ) -> Any:
+        """What the caller may see of a result `authorize()`'s call produced:
+        the result itself, a rewritten copy, or `ToolResultBlocked`. Fails
+        closed — a policy that raises anything withholds the result. In
+        shadow mode the original is always returned and what would have
+        happened is audited. `call()` does this itself.
+
+        `request.context["shadow"]` tells the policy whether its rewrite
+        will be used, so it doesn't audit one that won't be."""
+        request = ToolCallRequest(
+            tool_name=self._tool_name, arguments=arguments, principal=principal,
+            risk_tier=risk_tier, context={**self._context(context), "shadow": self._mode == "shadow"},
+        )
+        try:
+            inspected = self._policy.inspect_result(request, result)
+        except ToolResultBlocked as exc:
+            blocked = exc
+        except Exception as exc:
+            blocked = ToolResultBlocked(self._tool_name, f"result inspection failed ({type(exc).__name__})")
+        else:
+            if self._mode != "shadow":
+                return inspected
+            if inspected is not result:
+                self._write_result(principal, "rewritten", "a policy would have rewritten this result")
+            return result
+        self._write_result(principal, "withheld", blocked.reason)
+        if self._mode == "shadow":
+            return result
+        raise blocked
+
+    def _write_result(self, principal: Principal, action: str, reason: str) -> None:
+        self._audit_sink.write(
+            ToolResultEntry(
+                timestamp=time.time(),
+                principal_id=principal.id,
+                tool_name=self._tool_name,
+                action=action,
+                reason=reason,
+                on_behalf_of=principal.delegation_chain,
+                mcp_server=self._mcp_server,
+                shadow=self._mode == "shadow",
+            )
+        )
+
     def call(
         self,
         principal: Principal,
@@ -386,13 +472,17 @@ class ToolGuard:
     ) -> Any:
         """Evaluate policy, redact for the audit trail, get approval if
         required, log the outcome, and — only if allowed — actually call
-        the wrapped tool with the real (unredacted) arguments.
+        the wrapped tool with the real (unredacted) arguments. The result
+        is returned as `inspect_result()` leaves it. If the tool returns an
+        awaitable, this returns a coroutine that awaits it and then records
+        the outcome and inspects the result the same way.
 
         Raises `ToolCallDenied` if the policy denies outright, or if a
         required approval is declined — unless this guard is in shadow
         mode (see the class docstring), in which case the decision is
         still computed and audited but never enforced: this never raises,
         never requests approval, and always calls the wrapped tool.
+        `ToolResultBlocked` (a `ToolCallDenied`) means the tool did run.
         """
         if self._tool is None:
             raise TypeError("this ToolGuard has no tool callable; use authorize() instead")
@@ -402,13 +492,32 @@ class ToolGuard:
         arguments = _snapshot(arguments)
         self.authorize(principal, arguments, risk_tier=risk_tier, context=context)
         start = time.monotonic()
+
+        def report(error: Optional[str]) -> None:
+            latency = (time.monotonic() - start) * 1000
+            self.record_outcome(principal, arguments, error is None, latency, error, risk_tier, context)
+
+        def finish(result: Any) -> Any:
+            # The tool ran and worked, whatever inspection then decides.
+            report(None)
+            return self.inspect_result(principal, arguments, result, risk_tier, context)
+
         try:
             result = self._tool(**arguments)
         except Exception as exc:
-            self.record_outcome(
-                principal, arguments, False, (time.monotonic() - start) * 1000,
-                type(exc).__name__, risk_tier, context,
-            )
+            report(type(exc).__name__)
             raise
-        self.record_outcome(principal, arguments, True, (time.monotonic() - start) * 1000, None, risk_tier, context)
-        return result
+        if not inspect.isawaitable(result):
+            return finish(result)
+
+        async def finish_async() -> Any:
+            # A cancellation is not an Exception, so it isn't recorded as
+            # the tool failing.
+            try:
+                value = await result
+            except Exception as exc:
+                report(type(exc).__name__)
+                raise
+            return finish(value)
+
+        return finish_async()

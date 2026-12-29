@@ -454,7 +454,12 @@ def test_policies_see_which_mcp_server_a_governed_call_came_from(claimed):
             seen.append(request.context.get("mcp_server"))
             return ToolDecision("allow", "ok")
 
+        def inspect_result(self, request, result):
+            seen.append(request.context.get("mcp_server"))
+            return result
+
     governor = ToolGovernor(policy=Recording(), principal=Principal("bot"))
     governor.check("delete", {}, mcp_server="crm", context={"mcp_server": claimed} if claimed else None)
+    governor.inspect_result("delete", {}, "ok", mcp_server="crm")
     governor.check("delete", {})
-    assert seen == ["crm", None]
+    assert seen == ["crm", "crm", None]

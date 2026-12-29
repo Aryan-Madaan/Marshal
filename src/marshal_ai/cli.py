@@ -59,6 +59,8 @@ def _summarize(entry: AuditableEvent) -> str:
     if kind == "tool_call":
         approver = f' by={data["approved_by"]}' if data.get("approved_by") else ""
         return f'tool={data["tool_name"]} outcome={data["outcome"]}{approver} — {data["reason"]}'
+    if kind == "tool_result":
+        return f'tool={data["tool_name"]} result {data["action"]} — {data["reason"]}'
     if kind == "model_call":
         return (
             f'{data["logical_name"]} -> {data.get("resolved_model") or "-"} '

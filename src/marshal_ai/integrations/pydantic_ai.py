@@ -10,7 +10,9 @@ goes through the governor before the wrapped toolset runs it. Wrap any
 toolset — a `FunctionToolset`, an MCP server toolset, a combined one. By
 default a refused call returns its reason as the tool result, so the
 model can recover; `on_deny="raise"` raises `ToolCallDenied` out of the
-run instead. Verified against pydantic-ai-slim 1.60
+run instead. What the tool returns goes through the policy's
+`inspect_result` the same way: rewritten, or withheld with the reason as
+the result (`ToolResultBlocked` with `on_deny="raise"`). Verified against pydantic-ai-slim 1.60
 (`WrapperToolset.call_tool(name, tool_args, ctx, tool)`). Requires the
 `[pydantic-ai]` extra.
 """
@@ -24,7 +26,7 @@ from typing import Any, Literal
 from pydantic_ai.toolsets import WrapperToolset
 
 from marshal_ai.integrations._governor import ToolGovernor
-from marshal_ai.tools import ToolCallDenied
+from marshal_ai.tools import ToolCallDenied, ToolResultBlocked
 
 
 @dataclass
@@ -40,7 +42,8 @@ class MarshalToolset(WrapperToolset):
         self.on_deny = on_deny
 
     async def call_tool(self, name: str, tool_args: dict[str, Any], ctx: Any, tool: Any) -> Any:
-        result = self.governor.check(name, tool_args, context={"pydantic_ai_run_step": getattr(ctx, "run_step", None)})
+        context = {"pydantic_ai_run_step": getattr(ctx, "run_step", None)}
+        result = self.governor.check(name, tool_args, context=context)
         if not result.allowed:
             if self.on_deny == "raise":
                 raise ToolCallDenied(name, result.reason)
@@ -52,4 +55,9 @@ class MarshalToolset(WrapperToolset):
             self.governor.record_outcome(name, tool_args, False, (time.monotonic() - start) * 1000, type(exc).__name__)
             raise
         self.governor.record_outcome(name, tool_args, True, (time.monotonic() - start) * 1000)
-        return output
+        try:
+            return self.governor.inspect_result(name, tool_args, output, context=context)
+        except ToolResultBlocked as exc:
+            if self.on_deny == "raise":
+                raise
+            return str(exc)

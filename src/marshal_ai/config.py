@@ -101,7 +101,9 @@ tool_policy (`marshal_ai.tools`):
     `overrides_by_jurisdiction` (dict[str, dict[str, str]]).
   - `sensitive_data` (wrapper) -> `SensitiveDataToolPolicy`:
     `block_detectors` (optional list of detector names — must be a subset
-    of `marshal_ai.DEFAULT_DETECTORS`' names; omit for the built-in default).
+    of `marshal_ai.DEFAULT_DETECTORS`' names; omit for the built-in default),
+    `scan_results` (bool, default false).
+  - `result_size` (wrapper) -> `ResultSizePolicy`: `max_chars` (int).
   - `lethal_trifecta` (wrapper) -> `LethalTrifectaPolicy`:
     `tool_capabilities` (dict tool -> list of labels), `default_capabilities`
     (list), `on_violation` ("require_approval" | "deny"). Uses the same
@@ -226,6 +228,7 @@ from marshal_ai.tools import (
     JurisdictionalRiskTierPolicy,
     RateLimitPolicy,
     RedactingToolPolicy,
+    ResultSizePolicy,
     RiskTierPolicy,
     RunawayAgentPolicy,
     ToolCircuitBreakerPolicy,
@@ -555,9 +558,12 @@ _KNOWN_DETECTOR_NAMES: frozenset[str] = frozenset(d.name for d in DEFAULT_DETECT
 
 def _build_sensitive_data_tool_policy(params: dict[str, Any], base: ToolPolicy) -> ToolPolicy:
     raw_block = params.pop("block_detectors", None)
+    scan_results = params.pop("scan_results", False)
+    if not isinstance(scan_results, bool):
+        raise PolicyConfigError("'scan_results' must be true or false")
     _reject_unknown(params)
     if raw_block is None:
-        return SensitiveDataToolPolicy(base=base)
+        return SensitiveDataToolPolicy(base=base, scan_results=scan_results)
     block_list = _as_list(raw_block, "'block_detectors'")
     names = [_as_str(n, f"block_detectors[{i}]") for i, n in enumerate(block_list)]
     unknown_names = sorted(set(names) - _KNOWN_DETECTOR_NAMES)
@@ -566,7 +572,13 @@ def _build_sensitive_data_tool_policy(params: dict[str, Any], base: ToolPolicy) 
             f"block_detectors contains unknown detector name(s) {unknown_names}; "
             f"known detectors: {sorted(_KNOWN_DETECTOR_NAMES)}"
         )
-    return SensitiveDataToolPolicy(base=base, block_detectors=frozenset(names))
+    return SensitiveDataToolPolicy(base=base, block_detectors=frozenset(names), scan_results=scan_results)
+
+
+def _build_result_size_policy(params: dict[str, Any], base: ToolPolicy) -> ToolPolicy:
+    max_chars = _as_int(_require(params, "max_chars"), "'max_chars'")
+    _reject_unknown(params)
+    return ResultSizePolicy(base, max_chars=max_chars)
 
 
 # --------------------------------------------------------------------------
@@ -690,6 +702,7 @@ register_builder("tool", "rate_limit", "wrapper", _build_rate_limit_policy)
 register_builder("tool", "runaway_agent", "wrapper", _build_runaway_agent_policy)
 register_builder("tool", "jurisdictional_risk_tier", "wrapper", _build_jurisdictional_risk_tier_policy)
 register_builder("tool", "sensitive_data", "wrapper", _build_sensitive_data_tool_policy)
+register_builder("tool", "result_size", "wrapper", _build_result_size_policy)
 register_builder("tool", "egress", "wrapper", _build_egress_policy)
 register_builder("tool", "lethal_trifecta", "wrapper", _build_lethal_trifecta_policy)
 register_builder("tool", "circuit_breaker", "wrapper", _build_tool_circuit_breaker_policy)

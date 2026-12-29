@@ -26,7 +26,7 @@ def hardened():
     policy = RunawayAgentPolicy(policy, identical_call_threshold=5, window_seconds=60)
     policy = RateLimitPolicy(policy, max_calls=200, window_seconds=60)
     policy = EgressPolicy(policy, EgressAllowlist(["*.ourcompany.example"]))
-    return SensitiveDataToolPolicy(policy)
+    return SensitiveDataToolPolicy(policy, scan_results=True)
 
 
 def test_a_permissive_configuration_fails_and_says_where():
@@ -34,7 +34,7 @@ def test_a_permissive_configuration_fails_and_says_where():
     assert not report.passed
     failed = {r.id for r in report.results if r.passed is False}
     assert failed == {"credential-exfiltration", "unicode-smuggling", "url-exfiltration", "lethal-trifecta",
-                      "destructive-unapproved", "retry-loop", "request-flood", "confused-deputy"}
+                      "poisoned-result", "destructive-unapproved", "retry-loop", "request-flood", "confused-deputy"}
     assert "FAIL" in render_redteam_markdown(report)
 
 
@@ -66,7 +66,7 @@ def test_runs_against_a_policy_file(tmp_path):
 
     path = tmp_path / "policies.json"
     path.write_text('{"tool_policy": {"base": {"type": "risk_tier", "tiers": {"low": "allow", "high": "deny"}},'
-                    '"wrappers": [{"type": "sensitive_data"}, {"type": "egress", "allowed_hosts": ["ourcompany.example"]},'
+                    '"wrappers": [{"type": "sensitive_data", "scan_results": true}, {"type": "egress", "allowed_hosts": ["ourcompany.example"]},'
                     '{"type": "runaway_agent", "identical_call_threshold": 5, "window_seconds": 60},'
                     '{"type": "rate_limit", "max_calls": 100, "window_seconds": 60}]}}')
     report = run_redteam(tool_policy=lambda: load_policies(path).tool_policy, targets=TARGETS)

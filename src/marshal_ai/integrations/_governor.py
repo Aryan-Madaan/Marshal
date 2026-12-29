@@ -27,6 +27,7 @@ from marshal_ai.tools import (
     ToolDecision,
     ToolGuard,
     ToolPolicy,
+    ToolResultBlocked,
 )
 
 PrincipalSource = Union[Principal, Callable[[], Principal]]
@@ -125,6 +126,31 @@ class ToolGovernor:
             )
         except Exception:
             pass
+
+    def inspect_result(
+        self,
+        tool_name: str,
+        arguments: Any,
+        result: Any,
+        principal: Optional[Principal] = None,
+        context: Optional[dict[str, Any]] = None,
+        mcp_server: Optional[str] = None,
+        tier_aliases: tuple[str, ...] = (),
+    ) -> Any:
+        """What the model may see of a tool's result: `result` itself (the
+        same object when unchanged), a rewritten copy, or
+        `ToolResultBlocked`. Takes the same identifying arguments as
+        `check()`. See `ToolGuard.inspect_result`."""
+        try:
+            resolved = self.resolve_principal(principal)
+        except Exception as exc:
+            if self.mode == "shadow":
+                return result
+            raise ToolResultBlocked(tool_name, f"could not resolve principal ({type(exc).__name__})") from None
+        return self._guard(tool_name, mcp_server).inspect_result(
+            resolved, arguments if isinstance(arguments, dict) else {}, result,
+            risk_tier=self._tier(tool_name, tier_aliases), context=context,
+        )
 
     def resolve_principal(self, override: Optional[Principal] = None) -> Principal:
         if override is not None:

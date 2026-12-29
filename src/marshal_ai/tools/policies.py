@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Iterable, Optional
+from dataclasses import dataclass, fields, is_dataclass
+from typing import Any, Iterable, Mapping, Optional
 
 from marshal_ai.state import InMemoryState, StateStore, fingerprint
 from marshal_ai.tools.base import (
@@ -11,6 +11,7 @@ from marshal_ai.tools.base import (
     ToolDecision,
     ToolPolicy,
     ToolPolicyWrapper,
+    ToolResultBlocked,
 )
 
 
@@ -334,3 +335,54 @@ class ToolCircuitBreakerPolicy(ToolPolicyWrapper):
 
     def recent_failure_count(self, tool_name: str) -> int:
         return self._state.count(f"{self._name}:{tool_name}", self._window_seconds)
+
+
+def _exceeds(value: Any, limit: int) -> bool:
+    """Whether `value` holds more than `limit` characters, counted in place
+    and abandoned as soon as the answer is known — nothing is serialized, so
+    checking a huge result doesn't build an even bigger string. Every item in
+    a container counts for one, which also ends the walk of a cycle."""
+    total = 0
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, (str, bytes, bytearray)):
+            total += len(item)
+            children: Any = ()
+        elif isinstance(item, Mapping):
+            total += len(item)
+            children = [*item.keys(), *item.values()] if total <= limit else ()
+        elif isinstance(item, (list, tuple, set, frozenset)):
+            total += len(item)
+            children = item if total <= limit else ()
+        else:
+            total += 1
+            if is_dataclass(item) and not isinstance(item, type):
+                children = [getattr(item, f.name, None) for f in fields(item)]
+            else:
+                children = getattr(item, "__dict__", {}).values()
+        if total > limit:
+            return True
+        pending.extend(children)
+    return False
+
+
+class ResultSizePolicy(ToolPolicyWrapper):
+    """Wraps another `ToolPolicy` and withholds a result larger than
+    `max_chars` — a 50 MB page or table dump would otherwise go into the
+    model's context whole. Counts the characters of every string (bytes by
+    length) nested in containers, dataclasses and object attributes, plus one
+    per item. Stated limit: a generator or other object that only produces
+    its content when read counts as one. The size is checked before the
+    base policy inspects, so an oversize result is never scanned."""
+
+    def __init__(self, base: ToolPolicy, max_chars: int) -> None:
+        if max_chars <= 0:
+            raise ValueError("max_chars must be positive")
+        super().__init__(base)
+        self._max_chars = max_chars
+
+    def inspect_result(self, request: ToolCallRequest, result: Any) -> Any:
+        if _exceeds(result, self._max_chars):
+            raise ToolResultBlocked(request.tool_name, f"result is larger than {self._max_chars} characters")
+        return self._base.inspect_result(request, result)

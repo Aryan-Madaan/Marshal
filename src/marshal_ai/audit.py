@@ -121,14 +121,15 @@ def is_denied(entry: AuditableEvent) -> bool:
     can't silently drift apart. Retrieval entries expose `denied_ids`,
     tool-call/model-call entries expose an `outcome` string, and
     `marshal_ai.sensitive.SensitiveDataEntry` exposes `action == "blocked"`
-    instead (it has no `outcome` at all). Any future event type just needs
+    instead (it has no `outcome` at all; a withheld
+    tool result is `action == "withheld"`). Any future event type just needs
     to expose one of these three to participate — this module never needs
     to import the type to recognize it.
     """
     return (
         bool(getattr(entry, "denied_ids", None))
         or getattr(entry, "outcome", None) in ("deny", "declined")
-        or getattr(entry, "action", None) == "blocked"
+        or getattr(entry, "action", None) in ("blocked", "withheld")
     )
 
 

@@ -30,11 +30,12 @@ secret must never become a second copy of it.
 
 from __future__ import annotations
 
+import copy
 import re
 import time
 import unicodedata
-from dataclasses import asdict, dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Iterable, Optional
+from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
 
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, register_entry_type
@@ -44,6 +45,7 @@ from marshal_ai.tools import (
     ToolDecision,
     ToolPolicy,
     ToolPolicyWrapper,
+    ToolResultBlocked,
 )
 
 if TYPE_CHECKING:
@@ -199,7 +201,7 @@ class SensitiveDataEntry:
 
     timestamp: float
     principal_id: str
-    surface: str  # "retrieval" | "tool_call" | "model_prompt" | "model_completion"
+    surface: str  # "retrieval" | "tool_call" | "tool_result" | "model_prompt" | "model_completion"
     location: str  # document id / argument name / resolved model name
     findings: list[str] = field(default_factory=list)
     action: str = "audited_only"  # "redacted" | "blocked" | "audited_only"
@@ -289,6 +291,17 @@ class SensitiveDataToolPolicy(ToolPolicyWrapper):
     `RedactingToolPolicy` handles named fields — the wrapped tool itself
     always still receives the real, unredacted arguments.
 
+    `scan_results=True` also redacts what the tool returns, before the
+    model reads it: every match of any detector (credentials, PII, runs of
+    invisible Unicode-tag characters) in strings and UTF-8 bytes nested in
+    dicts (keys too), lists, tuples, sets, dataclasses and pydantic models.
+    The tool's own object is never mutated; an unchanged result is returned
+    as is. A result nested deeper than 64 levels, or containing itself, is
+    withheld. In shadow mode the guard returns the original, so the finding
+    is recorded as `audited_only`, not `redacted`. Stated limit: any other object (a custom class, a generator,
+    a dataframe) is returned unchanged and unscanned, as is text encoded
+    inside it (base64, UTF-16, compressed).
+
     Pass the *same* `audit_sink` you give the `ToolGuard` so findings land
     in the shared trail rather than nowhere.
     """
@@ -299,9 +312,11 @@ class SensitiveDataToolPolicy(ToolPolicyWrapper):
         scanner: Optional[SensitiveDataScanner] = None,
         block_detectors: Iterable[str] = DEFAULT_BLOCK_DETECTORS,
         audit_sink: Optional[AuditSink] = None,
+        scan_results: bool = False,
     ) -> None:
         super().__init__(base)
         self._scanner = scanner if scanner is not None else SensitiveDataScanner()
+        self._scan_results = scan_results
         self._block_detectors = frozenset(block_detectors)
         self._audit_sink = audit_sink
 
@@ -342,3 +357,94 @@ class SensitiveDataToolPolicy(ToolPolicyWrapper):
                 self._audit_sink, request.principal, "tool_call", request.tool_name, auditable, "redacted"
             )
         return arguments
+
+    def inspect_result(self, request: ToolCallRequest, result: Any) -> Any:
+        result = self._base.inspect_result(request, result)
+        if not self._scan_results:
+            return result
+        counts: dict[str, int] = {}
+        redacted = _redact_nested(self._scanner, request.tool_name, result, counts, {}, 0)
+        write_finding(
+            self._audit_sink, request.principal, "tool_result", request.tool_name,
+            [Finding(name, count) for name, count in counts.items()],
+            "audited_only" if request.context.get("shadow") else "redacted",
+        )
+        return redacted
+
+
+_MAX_RESULT_DEPTH = 64
+_IN_PROGRESS = object()
+
+
+def _redact_nested(
+    scanner: SensitiveDataScanner, tool_name: str, value: Any, counts: dict[str, int], done: dict[int, Any], depth: int
+) -> Any:
+    """`value` with every match redacted: the very same object when nothing
+    matched, a rebuilt copy of only the containers that held a match
+    otherwise. `done` maps id -> outcome, so a shared object is walked once
+    and a cycle is noticed."""
+
+    def redact_text(text: str) -> str:
+        redacted, findings = scanner.redact(text)
+        for finding in findings:
+            counts[finding.detector] = counts.get(finding.detector, 0) + finding.count
+        return redacted if findings else text
+
+    if isinstance(value, str):
+        return redact_text(value)
+    if isinstance(value, (bytes, bytearray)):
+        # surrogateescape round-trips bytes that aren't UTF-8 unchanged.
+        text = bytes(value).decode("utf-8", "surrogateescape")
+        redacted = redact_text(text)
+        return value if redacted is text else type(value)(redacted.encode("utf-8", "surrogateescape"))
+
+    is_model = hasattr(value, "model_copy") and hasattr(type(value), "model_fields")
+    is_record = is_dataclass(value) and not isinstance(value, type)
+    if not (is_model or is_record or isinstance(value, (Mapping, list, tuple, set, frozenset))):
+        return value
+    if id(value) in done:
+        if done[id(value)] is _IN_PROGRESS:
+            raise ToolResultBlocked(tool_name, "result contains itself and cannot be inspected")
+        return done[id(value)]
+    if depth >= _MAX_RESULT_DEPTH:
+        raise ToolResultBlocked(tool_name, f"result is nested deeper than {_MAX_RESULT_DEPTH} levels")
+    done[id(value)] = _IN_PROGRESS
+
+    def walk(item: Any) -> Any:
+        return _redact_nested(scanner, tool_name, item, counts, done, depth + 1)
+
+    out: Any = value
+    if is_model:
+        # Iterating a pydantic model yields its fields and any extras.
+        changed = {name: new for name, item in value if (new := walk(item)) is not item}
+        if changed:
+            out = value.model_copy(update=changed)
+    elif is_record:
+        items = {f.name: getattr(value, f.name) for f in fields(value) if hasattr(value, f.name)}
+        changed = {name: new for name, item in items.items() if (new := walk(item)) is not item}
+        if changed:
+            out = copy.copy(value)
+            for name, new in changed.items():
+                object.__setattr__(out, name, new)  # works for frozen dataclasses too
+    elif isinstance(value, Mapping):
+        pairs = [(key, item, walk(key), walk(item)) for key, item in value.items()]
+        if any(new_key is not key or new is not item for key, item, new_key, new in pairs):
+            out = {}
+            for key, _, new_key, new in pairs:
+                # Two secrets used as keys redact to the same text; keep both.
+                unique, n = new_key, 1
+                while unique in out:
+                    n += 1
+                    unique = f"{new_key}#{n}"
+                out[unique] = new
+    else:
+        walked = [walk(item) for item in value]
+        if any(new is not item for new, item in zip(walked, value)):
+            if isinstance(value, tuple):
+                out = type(value)(*walked) if hasattr(value, "_make") else tuple(walked)
+            elif isinstance(value, (set, frozenset)):
+                out = type(value)(walked)
+            else:
+                out = walked
+    done[id(value)] = out
+    return out

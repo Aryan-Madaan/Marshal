@@ -134,6 +134,7 @@ from marshal_ai.tools import (
     ToolGuard,
     ToolPolicy,
     ToolPolicyWrapper,
+    ToolResultBlocked,
 )
 from marshal_ai.tools.guard import _snapshot
 
@@ -337,6 +338,54 @@ def _annotations_dict(tool: Any) -> dict[str, Any]:
     return dict(value) if isinstance(value, dict) else {}
 
 
+def _block_text(block: Any) -> Optional[str]:
+    """The text a model reads from a content block: a text block's, or an
+    embedded text resource's."""
+    if getattr(block, "type", None) == "text":
+        return getattr(block, "text", None)
+    if getattr(block, "type", None) == "resource":
+        return getattr(block.resource, "text", None)
+    return None
+
+
+def _with_text(block: Any, text: str) -> Any:
+    if block.type == "text":
+        return block.model_copy(update={"text": text})
+    return block.model_copy(update={"resource": block.resource.model_copy(update={"text": text})})
+
+
+def _inspect(
+    guard: ToolGuard, principal: Principal, arguments: dict[str, Any], result: Any, tier: str, context: dict[str, Any]
+) -> Any:
+    """Run a `CallToolResult` through the guard's `inspect_result`. The
+    policy sees `{"content": [...], "structured_content": ...}`, where a
+    text or embedded-text block is its string and any other block (image,
+    audio, link) is the block itself — so text is scanned, encoded media is
+    not rewritten, and a size limit still counts it. Returns the original
+    result, or a copy carrying the rewrites."""
+    content = getattr(result, "content", None)
+    if content is None:  # e.g. an input-required round: no output yet
+        return result
+    texts = [_block_text(block) for block in content]
+    view = {
+        "content": [block if text is None else text for block, text in zip(content, texts)],
+        "structured_content": getattr(result, "structured_content", None),
+    }
+    inspected = guard.inspect_result(principal, arguments, view, risk_tier=tier, context=context)
+    if inspected is view:
+        return result
+    new_content = inspected.get("content") if isinstance(inspected, dict) else None
+    if not isinstance(new_content, list) or len(new_content) != len(content):
+        raise ToolResultBlocked(guard.tool_name, "a policy changed the shape of the MCP result")
+    blocks = []
+    for block, text, new in zip(content, texts, new_content):
+        if text is None:
+            blocks.append(new)
+        else:
+            blocks.append(block if new is text else _with_text(block, new))
+    return result.model_copy(update={"content": blocks, "structured_content": inspected.get("structured_content")})
+
+
 class GovernedMCPSession:
     """Wraps a real, already-connected `mcp.Client` or `mcp.ClientSession`
     so every `call_tool(name, arguments)` is evaluated by a Marshal
@@ -530,6 +579,10 @@ class GovernedMCPSession:
         failed its pin check. With `tool_pins`, a tool not yet seen in this
         session is listed first, so a tool can't be called around the
         check by never listing it.
+
+        The result then goes through the policy's `inspect_result` (see
+        `_inspect`), `is_error` results included — their text reaches the
+        model like any other. `ToolResultBlocked` means the call did run.
         """
         # Snapshot once: the dict evaluated and approved is the one sent.
         arguments = _snapshot(arguments) if arguments else {}
@@ -575,7 +628,7 @@ class GovernedMCPSession:
             self._principal, arguments, not failed, (time.monotonic() - start) * 1000,
             "tool_error" if failed else None, tier, call_context,
         )
-        return result
+        return _inspect(guard, self._principal, arguments, result, tier, call_context)
 
     async def read_resource(self, uri: Any, *args: Any, **kwargs: Any) -> Any:
         """Forward to the client's `read_resource`, first labeling the

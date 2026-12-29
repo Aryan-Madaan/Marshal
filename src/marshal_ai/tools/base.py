@@ -43,6 +43,21 @@ class ToolCallDenied(Exception):
         super().__init__(f"Tool call to {tool_name!r} denied: {reason}")
 
 
+class ToolResultBlocked(ToolCallDenied):
+    """Raised when a tool's *result* is withheld. Unlike every other
+    `ToolCallDenied`, the tool already ran — side effects included — so the
+    message says so: a caller that treats this like a refused call and
+    retries would do the action twice."""
+
+    def __init__(self, tool_name: str, reason: str) -> None:
+        self.tool_name = tool_name
+        self.reason = reason
+        Exception.__init__(
+            self,
+            f"Result of tool call to {tool_name!r} withheld: {reason}. The tool already ran — do not retry the call.",
+        )
+
+
 class ToolPolicy(ABC):
     """Decides what happens when a principal tries to call a tool.
     Implement this to back it with your own risk model (a DB lookup, an
@@ -59,6 +74,18 @@ class ToolPolicy(ABC):
         logged/displayed is affected.
         """
         return dict(request.arguments)
+
+    def inspect_result(self, request: ToolCallRequest, result: Any) -> Any:
+        """Called with what an allowed call returned, before the caller (and
+        so the model) sees it. Return the result — the same object if
+        unchanged, or a rewritten *copy* (never mutate the tool's own) — or
+        raise `ToolResultBlocked` to withhold it. Any other exception also
+        withholds it. Default: forward to a wrapped `_base` policy, like
+        `record_outcome`, else return the result unchanged."""
+        base = getattr(self, "_base", None)
+        if isinstance(base, ToolPolicy):
+            return base.inspect_result(request, result)
+        return result
 
     def record_outcome(
         self,
@@ -84,8 +111,8 @@ class ToolPolicy(ABC):
 class ToolPolicyWrapper(ToolPolicy):
     """Base class for a tool policy that adds behaviour on top of another
     one — how every built-in wrapper (`RateLimitPolicy`, `EgressPolicy`,
-    ...) is built. `evaluate`, `redact_arguments` and `record_outcome` all
-    pass through to `base`; override only what you change:
+    ...) is built. `evaluate`, `redact_arguments`, `inspect_result` and
+    `record_outcome` all pass through to `base`; override only what you change:
 
         class NoWeekendDeploys(ToolPolicyWrapper):
             def evaluate(self, request):
@@ -111,6 +138,9 @@ class ToolPolicyWrapper(ToolPolicy):
 
     def redact_arguments(self, request: ToolCallRequest) -> dict[str, Any]:
         return self._base.redact_arguments(request)
+
+    def inspect_result(self, request: ToolCallRequest, result: Any) -> Any:
+        return self._base.inspect_result(request, result)
 
     def record_outcome(
         self, request: ToolCallRequest, success: bool, latency_ms: Optional[float] = None, error: Optional[str] = None

@@ -14,6 +14,16 @@ mode and prompts still apply on top — Marshal can only ever make a call
 The matcher is registered with `on_failure="block"`, so a hook that
 errors or times out blocks the tool rather than letting it run.
 
+The `PostToolUse` hook puts the tool's response through the policy's
+`inspect_result` and replaces it with `updatedToolOutput` when rewritten.
+A withheld MCP result becomes a text block saying why. A built-in tool only
+accepts a replacement shaped like its own output, which Marshal can't
+guarantee for a withheld one, so it blanks the response's strings *and*
+stops the run (`continue_: False`) rather than risk the original being
+kept. A custom policy that changes the shape of a built-in tool's output is
+ignored by the SDK, which keeps the original. A failed tool's error text is
+not inspected.
+
 MCP tools arrive named `mcp__<server>__<tool>`: they're audited under
 the bare tool name with `mcp_server` set (matching `GovernedMCPSession`),
 and `risk_tiers` may key them either way — the full name wins. Verified against
@@ -28,7 +38,7 @@ from typing import Any, Optional
 from claude_agent_sdk import HookMatcher
 
 from marshal_ai.integrations._governor import ToolGovernor
-from marshal_ai.tools import DeferToHostApprovalHandler
+from marshal_ai.tools import DeferToHostApprovalHandler, ToolResultBlocked
 
 
 def _split_mcp_name(tool_name: str) -> tuple[Optional[str], str]:
@@ -81,8 +91,21 @@ def pre_tool_use_hook(governor: ToolGovernor, ask_for_approval: bool = False):
     return hook
 
 
+def _blank(value: Any, notice: str) -> Any:
+    """`value`'s shape with every string replaced, except the `type`/`mode`
+    tags an output schema matches on."""
+    if isinstance(value, str):
+        return notice
+    if isinstance(value, dict):
+        return {k: v if k in ("type", "mode") else _blank(v, notice) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_blank(v, notice) for v in value]
+    return value
+
+
 def post_tool_use_hook(governor: ToolGovernor):
-    """Reports outcomes (`PostToolUse` = success, `PostToolUseFailure` =
+    """Inspects a successful call's response (see the module docstring), and
+    reports outcomes (`PostToolUse` = success, `PostToolUseFailure` =
     failure, with the SDK's own `duration_ms`) for reliability policies.
     The failure's error text is never recorded — it can echo tool input —
     only "interrupted" or "tool_error"."""
@@ -94,11 +117,32 @@ def post_tool_use_hook(governor: ToolGovernor):
         error = None
         if failed:
             error = "interrupted" if input_data.get("is_interrupt") else "tool_error"
+        aliases = (tool_name,) if mcp_server else ()
         governor.record_outcome(
             name, input_data.get("tool_input", {}), not failed, input_data.get("duration_ms"), error,
-            mcp_server=mcp_server, tier_aliases=(tool_name,) if mcp_server else (),
+            mcp_server=mcp_server, tier_aliases=aliases,
         )
-        return {}
+        if failed or "tool_response" not in input_data:
+            return {}
+        response = input_data["tool_response"]
+        stop: dict[str, Any] = {}
+        try:
+            updated = governor.inspect_result(
+                name, input_data.get("tool_input", {}), response,
+                context={"claude_session_id": input_data.get("session_id")},
+                mcp_server=mcp_server, tier_aliases=aliases,
+            )
+        except ToolResultBlocked as exc:
+            notice = str(exc)
+            if mcp_server:
+                updated = [{"type": "text", "text": notice}]
+            else:
+                updated = _blank(response, notice)
+                if not isinstance(response, str):
+                    stop = {"continue_": False, "stopReason": notice}
+        if updated is response:
+            return {}
+        return {**stop, "hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": updated}}
 
     return hook
 
@@ -109,12 +153,13 @@ def marshal_hooks(
     """A ready-made `hooks=` value for `ClaudeAgentOptions`. `matcher`
     narrows which tools are governed (the SDK's own matcher syntax);
     the default, None, governs every tool. Includes the outcome hooks
-    (`PostToolUse`/`PostToolUseFailure`), which never block anything."""
+    (`PostToolUse`/`PostToolUseFailure`); `PostToolUse` also inspects the
+    result, and blocks if that hook itself fails."""
     post = post_tool_use_hook(governor)
     return {
         "PreToolUse": [
             HookMatcher(matcher=matcher, hooks=[pre_tool_use_hook(governor, ask_for_approval)], on_failure="block")
         ],
-        "PostToolUse": [HookMatcher(matcher=matcher, hooks=[post])],
+        "PostToolUse": [HookMatcher(matcher=matcher, hooks=[post], on_failure="block")],
         "PostToolUseFailure": [HookMatcher(matcher=matcher, hooks=[post])],
     }

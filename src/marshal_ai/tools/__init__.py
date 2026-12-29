@@ -21,12 +21,14 @@ from marshal_ai.tools.base import (
     ToolDecision,
     ToolPolicy,
     ToolPolicyWrapper,
+    ToolResultBlocked,
 )
 from marshal_ai.tools.guard import (
     Tool,
     ToolCallEntry,
     ToolGuard,
     ToolOutcomeEntry,
+    ToolResultEntry,
 )
 from marshal_ai.tools.policies import (
     AllowAllTools,
@@ -34,6 +36,7 @@ from marshal_ai.tools.policies import (
     JurisdictionalRiskTierPolicy,
     RateLimitPolicy,
     RedactingToolPolicy,
+    ResultSizePolicy,
     RiskTierPolicy,
     RunawayAgentPolicy,
     ToolCircuitBreakerPolicy,
@@ -51,6 +54,7 @@ __all__ = [
     "JurisdictionalRiskTierPolicy",
     "RateLimitPolicy",
     "RedactingToolPolicy",
+    "ResultSizePolicy",
     "RiskTierPolicy",
     "RunawayAgentPolicy",
     "Tool",
@@ -63,4 +67,6 @@ __all__ = [
     "ToolOutcomeEntry",
     "ToolPolicy",
     "ToolPolicyWrapper",
+    "ToolResultBlocked",
+    "ToolResultEntry",
 ]

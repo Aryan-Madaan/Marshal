@@ -70,8 +70,10 @@ tool_policy:
       identical_call_threshold: 10
       window_seconds: 60
     # A credential, or invisible Unicode-tag text, in any argument blocks
-    # the call outright.
+    # the call outright; anything sensitive a tool returns is redacted
+    # before the model reads it.
     - type: sensitive_data
+      scan_results: true
 
 model_policy:
   base:
