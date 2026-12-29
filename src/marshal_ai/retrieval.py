@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Optional
 
 from marshal_ai.audit import AuditEntry, AuditSink, InMemoryAuditSink
-from marshal_ai.policy import AllowAll, GuardMode, Policy, Principal
+from marshal_ai.policy import AllowAll, GuardMode, Policy, PolicyDecision, Principal
+from marshal_ai.state import StateUnavailable
 
 
 @dataclass
@@ -114,10 +115,14 @@ class RetrievalGuard:
         enforced_results: list[Document] = []
 
         for doc in candidates:
-            decision = self._policy.evaluate(principal, doc.metadata)
+            try:
+                decision = self._policy.evaluate(principal, doc.metadata)
+                redacted_doc = self._policy.redact(principal, doc) if decision.allowed else doc
+            except StateUnavailable as exc:
+                # A label that couldn't be recorded means the document isn't returned.
+                decision = PolicyDecision(False, f"state store unavailable ({exc}) — failing closed")
             if decision.allowed:
                 allowed_ids.append(doc.id)
-                redacted_doc = self._policy.redact(principal, doc)
                 if shadow:
                     changed = _redacted_document_fields(doc, redacted_doc)
                     if changed:

@@ -516,7 +516,9 @@ class ModelRateLimitPolicy(ModelPolicyWrapper):
         self._name = state_name
 
     def resolve(self, request: ModelCallRequest) -> ModelDecision:
-        key = f"{self._name}:{request.principal.id}"
+        # The window is part of the key: a per-minute and a per-hour limit on one
+        # store would otherwise count each other's calls and prune each other's.
+        key = f"{self._name}:{self._window_seconds:g}:{request.principal.id}"
         count = (self._state.count if request.peek else self._state.hit)(key, self._window_seconds)
         if count > self._max_calls:
             return ModelDecision(

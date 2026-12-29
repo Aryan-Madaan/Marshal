@@ -912,6 +912,19 @@ wheels = [
 ]
 
 [[package]]
+name = "fakeredis"
+version = "2.42.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "redis" },
+    { name = "sortedcontainers" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/45/48/da98e7e1fd2e4bee9c099c7fc733aeed87a370764f7cf639ebeb0815e7a7/fakeredis-2.42.1.tar.gz", hash = "sha256:bf331e11129a98bc7023f5781bf746115d80f012b6bd3dccb7deb3af06f15824", size = 402071, upload-time = "2026-12-28T18:36:02.477Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a9/47/908acd67d67ba801b4f4c2689b3e7de7d9290b792eae72638af73b6e6b6f/fakeredis-2.42.1-py3-none-any.whl", hash = "sha256:10ef338dba186cadaca2ca350f28317f625bcef2e38e4138a6fa805f00566cf0", size = 240823, upload-time = "2026-12-28T18:36:00.807Z" },
+]
+
+[[package]]
 name = "fastapi"
 version = "0.165.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2268,7 +2281,7 @@ wheels = [
 
 [[package]]
 name = "marshal-ai"
-version = "0.18.0"
+version = "0.19.0"
 source = { editable = "." }
 
 [package.optional-dependencies]
@@ -2307,6 +2320,7 @@ all = [
     { name = "pymongo" },
     { name = "pyyaml" },
     { name = "qdrant-client" },
+    { name = "redis" },
     { name = "weaviate-client", marker = "python_full_version < '3.15'" },
 ]
 anthropic = [
@@ -2328,6 +2342,7 @@ dev = [
     { name = "chromadb", marker = "python_full_version < '3.14' or python_full_version == '3.14.*' and (platform_machine != 'x86_64' or sys_platform != 'darwin')" },
     { name = "claude-agent-sdk" },
     { name = "elasticsearch" },
+    { name = "fakeredis" },
     { name = "google-adk" },
     { name = "google-cloud-firestore" },
     { name = "google-genai" },
@@ -2349,6 +2364,7 @@ dev = [
     { name = "pytest" },
     { name = "pyyaml" },
     { name = "qdrant-client" },
+    { name = "redis" },
     { name = "weaviate-client", marker = "python_full_version < '3.15'" },
 ]
 elasticsearch = [
@@ -2399,6 +2415,9 @@ pydantic-ai = [
 qdrant = [
     { name = "qdrant-client" },
 ]
+redis = [
+    { name = "redis" },
+]
 weaviate = [
     { name = "weaviate-client", marker = "python_full_version < '3.15'" },
 ]
@@ -2411,6 +2430,7 @@ requires-dist = [
     { name = "chromadb", marker = "python_full_version == '3.14.*' and ((platform_machine != 'x86_64' and extra == 'chroma') or (sys_platform != 'darwin' and extra == 'chroma')) or python_full_version < '3.14' and extra == 'chroma'", specifier = ">=1.5.9" },
     { name = "claude-agent-sdk", marker = "extra == 'claude-agent-sdk'", specifier = ">=0.2.187" },
     { name = "elasticsearch", marker = "extra == 'elasticsearch'", specifier = ">=9.5" },
+    { name = "fakeredis", marker = "extra == 'dev'", specifier = ">=2.42" },
     { name = "google-adk", marker = "extra == 'adk'", specifier = ">=2.15" },
     { name = "google-cloud-firestore", marker = "extra == 'firestore'", specifier = ">=2.34" },
     { name = "google-genai", marker = "extra == 'google-genai'", specifier = ">=2.34" },
@@ -2421,7 +2441,7 @@ requires-dist = [
     { name = "litellm", marker = "extra == 'litellm'", specifier = "!=1.82.7,!=1.82.8,>=1.110" },
     { name = "marshal-ai", extras = ["all"], marker = "extra == 'dev'" },
     { name = "marshal-ai", extras = ["config", "opentelemetry", "openai", "anthropic", "google-genai", "mcp", "chroma", "langchain", "claude-agent-sdk", "adk", "openai-agents", "litellm"], marker = "extra == 'all'" },
-    { name = "marshal-ai", extras = ["mongodb", "firestore", "pgvector", "qdrant", "pinecone", "elasticsearch", "weaviate", "lancedb", "a2a", "pydantic-ai", "agent-framework"], marker = "extra == 'all'" },
+    { name = "marshal-ai", extras = ["mongodb", "firestore", "pgvector", "qdrant", "pinecone", "elasticsearch", "weaviate", "lancedb", "redis", "a2a", "pydantic-ai", "agent-framework"], marker = "extra == 'all'" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3" },
     { name = "numpy", marker = "extra == 'dev'", specifier = ">=2.3" },
     { name = "openai", marker = "extra == 'openai'", specifier = ">=3.57" },
@@ -2435,9 +2455,10 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.2" },
     { name = "pyyaml", marker = "extra == 'config'", specifier = ">=6.0.2" },
     { name = "qdrant-client", marker = "extra == 'qdrant'", specifier = ">=1.20" },
+    { name = "redis", marker = "extra == 'redis'", specifier = ">=8.2" },
     { name = "weaviate-client", marker = "python_full_version < '3.15' and extra == 'weaviate'", specifier = ">=4.24" },
 ]
-provides-extras = ["config", "opentelemetry", "openai", "anthropic", "google-genai", "mcp", "chroma", "langchain", "claude-agent-sdk", "adk", "openai-agents", "litellm", "mongodb", "firestore", "pgvector", "qdrant", "pinecone", "elasticsearch", "weaviate", "lancedb", "a2a", "pydantic-ai", "agent-framework", "all", "dev"]
+provides-extras = ["config", "opentelemetry", "openai", "anthropic", "google-genai", "mcp", "chroma", "langchain", "claude-agent-sdk", "adk", "openai-agents", "litellm", "mongodb", "firestore", "pgvector", "qdrant", "pinecone", "elasticsearch", "redis", "weaviate", "lancedb", "a2a", "pydantic-ai", "agent-framework", "all", "dev"]
 
 [[package]]
 name = "mcp"
@@ -4139,6 +4160,15 @@ wheels = [
 ]
 
 [[package]]
+name = "redis"
+version = "8.2.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/82/98/b959e0b1c336b3057d1e7b647dc4a11915be1b52314ee00ca85bde731f33/redis-8.2.1.tar.gz", hash = "sha256:5006c60d5f9d2e907cd8e6c6c86353cac4e98373a3325f12bbfca8d160c5f9c7", size = 5927942, upload-time = "2026-12-14T14:36:38.114Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e4/ac/32e3a507056214c5432fd1912784d1ba69330b0eef434873531c5b467994/redis-8.2.1-py3-none-any.whl", hash = "sha256:950fa56fe0e16d12f82ab793875f7516dcb3d0d42151accbdfed5a8775c971b1", size = 752147, upload-time = "2026-12-14T14:36:36.881Z" },
+]
+
+[[package]]
 name = "referencing"
 version = "0.37.0"
 source = { registry = "https://pypi.org/simple" }
@@ -4454,6 +4484,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/a2/87/a6771e1546d97e7e041b6ae58d80074f81b7d5121207425c964ddf5cfdbd/sniffio-1.3.1.tar.gz", hash = "sha256:f4324edc670a0f49750a81b895f35c3adb843cca46f0530f79fc1babb23789dc", size = 20372, upload-time = "2024-02-25T23:20:04.057Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e9/44/75a9c9421471a6c4805dbf2356f7c181a29c1879239abab1ea2cc8f38b40/sniffio-1.3.1-py3-none-any.whl", hash = "sha256:2f6da418d1f1e0fddd844478f41680e794e6051915791a034ff65e5f100525a2", size = 10235, upload-time = "2024-02-25T23:20:01.196Z" },
+]
+
+[[package]]
+name = "sortedcontainers"
+version = "2.4.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/e8/c4/ba2f8066cceb6f23394729afe52f3bf7adec04bf9ed2c820b39e19299111/sortedcontainers-2.4.0.tar.gz", hash = "sha256:25caa5a06cc30b6b83d11423433f65d1f9d76c4c6a0c90e3379eaa43b9bfdb88", size = 30594, upload-time = "2021-05-16T22:03:42.897Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/32/46/9cb0e58b2deb7f82b84065f37f3bffeb12413f947f9388e4cac22c4621ce/sortedcontainers-2.4.0-py2.py3-none-any.whl", hash = "sha256:a163dcaede0f1c021485e957a39245190e74249897e2ae4b2aa38595db237ee0", size = 29575, upload-time = "2021-05-16T22:03:41.177Z" },
 ]
 
 [[package]]

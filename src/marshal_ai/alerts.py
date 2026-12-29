@@ -61,6 +61,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional, Protocol, Sequence
 
+from marshal_ai._sqlite import enable_wal
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, register_entry_type
 from marshal_ai.egress import EgressAllowlist
@@ -336,7 +337,7 @@ class AlertManager:
         self._clock = clock
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(Path(path), check_same_thread=False, isolation_level=None, timeout=10)
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        enable_wal(self._conn)
         self._conn.executescript(_SCHEMA)
 
     # --- state ----------------------------------------------------------------

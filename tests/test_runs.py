@@ -58,9 +58,9 @@ def test_failed_and_cancelled_runs_record_status_and_error_type_only():
     sink = InMemoryAuditSink()
     with pytest.raises(ValueError):
         with agent_run(sink) as failed:
-            raise ValueError("customer 881 secret")
+            raise ValueError("customer secret")
     end = [e for e in sink.all_entries() if isinstance(e, RunEntry) and e.phase == "end"][0]
-    assert end.status == "failed" and end.error == "ValueError" and "881" not in json.dumps(end.to_dict())
+    assert end.status == "failed" and end.error == "ValueError" and "customer" not in json.dumps(end.to_dict())
     assert failed.status == "failed"
 
     async def cancelled():

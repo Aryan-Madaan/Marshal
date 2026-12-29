@@ -176,6 +176,9 @@ class ModelGuard:
             decision = self._policy.resolve(request)
         except Exception as exc:
             decision = ModelDecision("deny", None, f"policy error ({type(exc).__name__}) — failing closed")
+        if decision.outcome not in ("allow", "deny"):
+            # A buggy custom policy returning "allowed" or "" is not an allow.
+            decision = ModelDecision("deny", None, f"unknown policy outcome {decision.outcome!r} — failing closed")
         shadow = self._mode == "shadow"
 
         resolved_model = decision.resolved_model

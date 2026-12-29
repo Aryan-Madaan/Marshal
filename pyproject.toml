@@ -1,6 +1,6 @@
 [project]
 name = "marshal-ai"
-version = "0.18.0"
+version = "0.19.0"
 description = "Governance for AI agents: permission-aware retrieval with delegation (agent acting for a user), tool-call approval and lethal-trifecta flow control across retrieval and tools, egress allowlisting, MCP tool-call governance with tool-definition pinning, model routing/budgets/data-residency/reliability with provider-hosted-tool control, native hooks for LangChain, the Claude Agent SDK, Google ADK, the OpenAI Agents SDK and LiteLLM, and a durable, tamper-evident audit trail with EU AI Act-shaped compliance and Article 73 incident reports — one library, one place to see what happened."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -62,6 +62,8 @@ pgvector = ["psycopg[binary]>=3.3"]
 qdrant = ["qdrant-client>=1.20"]
 pinecone = ["pinecone>=10.3"]
 elasticsearch = ["elasticsearch>=9.5"]
+# Shared policy state across hosts (marshal_ai.state.RedisState).
+redis = ["redis>=8.2"]
 # weaviate-client caps grpcio<1.80, and grpcio has no CPython 3.15 wheels
 # before 1.85 — on 3.15 it would force a 20-minute C++ source build.
 weaviate = ["weaviate-client>=4.24; python_version < '3.15'"]
@@ -78,11 +80,13 @@ pydantic-ai = ["pydantic-ai-slim>=1.60"]
 agent-framework = ["agent-framework-core>=1.26"]
 all = [
     "marshal-ai[config,opentelemetry,openai,anthropic,google-genai,mcp,chroma,langchain,claude-agent-sdk,adk,openai-agents,litellm]",
-    "marshal-ai[mongodb,firestore,pgvector,qdrant,pinecone,elasticsearch,weaviate,lancedb,a2a,pydantic-ai,agent-framework]",
+    "marshal-ai[mongodb,firestore,pgvector,qdrant,pinecone,elasticsearch,weaviate,lancedb,redis,a2a,pydantic-ai,agent-framework]",
 ]
 dev = [
     "marshal-ai[all]",
     "pytest>=9.2",
+    # RedisState tests without a server; CI also runs them against real Redis.
+    "fakeredis>=2.42",
     # langchain-core's InMemoryVectorStore (used by the adapter tests)
     # needs numpy; chromadb usually brings it in, but not on 3.15.
     "numpy>=2.3",

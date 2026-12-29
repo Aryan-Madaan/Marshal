@@ -41,6 +41,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Optional
 
+from marshal_ai._sqlite import enable_wal
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, register_entry_type
 from marshal_ai.models import (
@@ -109,7 +110,7 @@ class Quarantine:
         self._audit_sink = audit_sink
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(self._path, check_same_thread=False, isolation_level=None, timeout=10)
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        enable_wal(self._conn)
         self._conn.executescript(_SCHEMA)
 
     def _act(self, action: str, kind: str, name: str, reason: str, by: str) -> None:

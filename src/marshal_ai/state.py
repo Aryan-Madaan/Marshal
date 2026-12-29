@@ -47,6 +47,8 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
+from marshal_ai._sqlite import enable_wal
+
 __all__ = ["InMemoryState", "RedisState", "SQLiteState", "StateStore", "StateUnavailable"]
 
 
@@ -54,10 +56,19 @@ class StateUnavailable(RuntimeError):
     """The state store couldn't be reached. Guards deny."""
 
 
+def _stable(value: Any) -> Any:
+    # A set's iteration order differs between processes (hash randomization),
+    # which would hide a repeated call from a shared store.
+    return sorted(map(repr, value)) if isinstance(value, (set, frozenset)) else repr(value)
+
+
 def fingerprint(*parts: Any) -> str:
     """A stable digest of call arguments, so "the same call again" can be
     recognized without storing what was in it."""
-    text = json.dumps(parts, sort_keys=True, default=repr, ensure_ascii=False)
+    try:
+        text = json.dumps(parts, sort_keys=True, default=_stable, ensure_ascii=False)
+    except TypeError:  # dict keys JSON can't write or order
+        text = repr(parts)
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
 
 
@@ -157,7 +168,8 @@ CREATE TABLE IF NOT EXISTS members (key TEXT NOT NULL, member TEXT NOT NULL, PRI
 
 class SQLiteState(StateStore):
     """Shared by every process on one host that opens the same file, and
-    kept across restarts. Not for network filesystems — SQLite's locking
+    kept across restarts. Open it in each worker, not before a fork (SQLite
+    connections can't cross one). Not for network filesystems — SQLite's locking
     isn't reliable there; use `RedisState` across hosts."""
 
     def __init__(self, path: "str | Path", clock: Callable[[], float] = time.time) -> None:
@@ -165,7 +177,7 @@ class SQLiteState(StateStore):
         self._lock = threading.Lock()
         try:
             self._conn = sqlite3.connect(Path(path), check_same_thread=False, isolation_level=None, timeout=10)
-            self._conn.execute("PRAGMA journal_mode=WAL")
+            enable_wal(self._conn)
             # Losing the last few events on power loss is fine; WAL still
             # rules out corruption, and this is on the path of every call.
             self._conn.execute("PRAGMA synchronous=NORMAL")
@@ -278,9 +290,10 @@ class RedisState(StateStore):
             pipe.pexpire(k, int(window_seconds * 1000) + 1000)
             pipe.zrange(k, 0, -1)
 
-        wanted = value.encode() + b"|"
+        wanted = value.encode()
         members = [m if isinstance(m, bytes) else m.encode() for m in self._exec(build)[-1]]
-        return sum(1 for m in members if m.startswith(wanted))
+        # The suffix is hex, so the last "|" ends the value even if it contains one.
+        return sum(1 for m in members if m.rpartition(b"|")[0] == wanted)
 
     def count(self, key: str, window_seconds: float) -> int:
         cutoff = self._clock() - window_seconds

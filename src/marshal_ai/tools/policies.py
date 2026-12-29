@@ -179,7 +179,10 @@ class RateLimitPolicy(ToolPolicyWrapper):
         self._name = state_name
 
     def evaluate(self, request: ToolCallRequest) -> ToolDecision:
-        count = self._state.hit(f"{self._name}:{request.principal.id}", self._window_seconds)
+        # The window is part of the key: a per-minute and a per-hour limit on one
+        # store would otherwise count each other's calls and prune each other's.
+        key = f"{self._name}:{self._window_seconds:g}:{request.principal.id}"
+        count = self._state.hit(key, self._window_seconds)
         if count > self._max_calls:
             return ToolDecision(
                 "deny",

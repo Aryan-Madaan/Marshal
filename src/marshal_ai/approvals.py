@@ -55,6 +55,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+from marshal_ai._sqlite import enable_wal
 from marshal_ai.tools import ApprovalHandler, ApprovalPending, ToolCallRequest
 
 _SCHEMA = """
@@ -103,7 +104,7 @@ class ApprovalQueue:
         self._ttl = ttl_seconds
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(self._path, check_same_thread=False, isolation_level=None, timeout=30)
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        enable_wal(self._conn)
         self._conn.executescript(_SCHEMA)
         self._key = self._load_key()
 

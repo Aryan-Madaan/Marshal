@@ -10,7 +10,9 @@ from marshal_ai.models import (
     CircuitBreakerPolicy,
     ModelCallDenied,
     ModelCandidate,
+    ModelDecision,
     ModelGuard,
+    ModelPolicy,
     ResidencyPolicy,
     RetentionPolicy,
 )
@@ -525,3 +527,15 @@ def test_record_usage_writes_to_the_audit_trail():
     assert usage_entry.model == "gpt-x"
     assert usage_entry.prompt_tokens == 100
     assert usage_entry.completion_tokens == 50
+
+
+@pytest.mark.parametrize("outcome", ["allowed", "", "ALLOW", None])
+def test_an_unknown_policy_outcome_is_an_audited_denial(outcome):
+    class Sloppy(ModelPolicy):
+        def resolve(self, request):
+            return ModelDecision(outcome, "gpt-real", "oops")
+
+    sink = InMemoryAuditSink()
+    with pytest.raises(ModelCallDenied, match="unknown policy outcome"):
+        ModelGuard(Sloppy(), sink).resolve(Principal("a"), "chat")
+    assert sink.all_entries()[0].outcome == "deny"
