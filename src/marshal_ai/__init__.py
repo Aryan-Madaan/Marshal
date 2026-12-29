@@ -128,6 +128,7 @@ from marshal_ai.state import InMemoryState, RedisState, SQLiteState, StateStore,
 from marshal_ai.tools import ResultSizePolicy, ToolResultBlocked, ToolResultEntry
 from marshal_ai.replay import ReplayGroup, ReplayReport, render_replay_markdown
 from marshal_ai.grants import Grant, GrantApprovalHandler, GrantEntry, Grants
+from marshal_ai.service import DecisionService, ServiceClient
 from marshal_ai.sinks import ChainAnchor, ChainVerificationResult, GENESIS_HASH, SQLiteAuditSink
 from marshal_ai.reports import (
     ActivityRecord,
@@ -149,7 +150,7 @@ from marshal_ai.reports import (
 # used for `marshal_ai.otel` and `marshal_ai.integrations`: optional-
 # backend code stays out of the core namespace, reached one import away.
 
-__version__ = "0.23.0"
+__version__ = "0.24.0"
 
 __all__ = [
     "AuditableEvent",
@@ -315,4 +316,6 @@ __all__ = [
     "GrantApprovalHandler",
     "GrantEntry",
     "Grants",
+    "DecisionService",
+    "ServiceClient",
 ]

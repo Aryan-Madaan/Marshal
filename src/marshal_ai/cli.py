@@ -26,6 +26,8 @@ Usage:
     python -m marshal_ai.cli redteam policies.yaml --send-external send_email --destructive delete_account
     python -m marshal_ai.cli replay audit.db new-policies.yaml --since-hours 168 --fail-on newly_allowed,newly_denied
     python -m marshal_ai.cli replay audit.db new-policies.yaml --principals principals.yaml
+    python -m marshal_ai.cli serve-token                      # a client's token, and the digest to configure
+    python -m marshal_ai.cli serve policies.yaml --clients service.yaml --audit audit.db --approvals approvals.db
 
 `health`, `inventory` and `replay` read a JSONLAuditSink file or a SQLiteAuditSink
 database (`.db`/`.sqlite`). `redteam` exits non-zero when any scenario
@@ -40,8 +42,11 @@ import argparse
 import json
 import os
 import re
+import signal
+import sqlite3
 import sys
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from marshal_ai.audit import AuditableEvent, JSONLAuditSink, is_denied
@@ -367,6 +372,61 @@ def cmd_replay(args: argparse.Namespace) -> None:
         raise SystemExit("replay gate failed: no recorded decisions to compare")
 
 
+def cmd_serve(args: argparse.Namespace) -> None:
+    from marshal_ai.approvals import ApprovalQueue, QueuedApprovalHandler
+    from marshal_ai.config import PolicyConfigError, load_policies
+    from marshal_ai.quarantine import Quarantine, QuarantineModelPolicy, QuarantineToolPolicy
+    from marshal_ai.service import DecisionService, load_service_config
+    from marshal_ai.state import SQLiteState, StateUnavailable
+
+    try:
+        config = load_service_config(args.clients)
+        state = SQLiteState(args.state) if args.state else None
+        sink = _open_sink(args.audit)
+        policies = load_policies(args.policies, state=state, audit_sink=sink)
+        if args.quarantine:
+            quarantine = Quarantine(args.quarantine, audit_sink=sink)
+            # A surface the file doesn't configure stays None: the service denies it.
+            policies = replace(
+                policies,
+                tool_policy=policies.tool_policy and QuarantineToolPolicy(policies.tool_policy, quarantine),
+                model_policy=policies.model_policy and QuarantineModelPolicy(policies.model_policy, quarantine),
+            )
+        queue = ApprovalQueue(args.approvals) if args.approvals else None
+        service = DecisionService(
+            policies, audit_sink=sink,
+            approval_handler=QueuedApprovalHandler(queue) if queue else None, **config,
+        )
+        server = service.serve(args.host, args.port, allow_remote=args.allow_remote)
+    except (PolicyConfigError, StateUnavailable, ValueError, OSError, sqlite3.Error) as exc:
+        raise SystemExit(_terminal_safe(str(exc)))
+
+    def stop(signum: int, frame: object) -> None:
+        # A second signal must not interrupt the wait for requests in flight.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+    host, port = server.server_address[:2]
+    print(f"marshal decision service listening on http://{f'[{host}]' if ':' in host else host}:{port}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+def cmd_serve_token(args: argparse.Namespace) -> None:
+    from marshal_ai.service import mint_token
+
+    token, digest = mint_token()
+    print(f"token (give to the client, shown once): {token}")
+    print(f"token_sha256 (put in the service config): {digest}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="marshal_ai", description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -469,6 +529,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_parser.add_argument("--fail-on", help="Comma-separated changes that exit 1, e.g. newly_allowed,newly_denied")
     p_parser.add_argument("--principals", help="yaml/json file: principal id (as in the trail) -> list of attributes")
     p_parser.set_defaults(func=cmd_replay)
+    s_parser = subparsers.add_parser("serve", help="HTTP decision service for agents not written in Python")
+    s_parser.add_argument("policies", help="policies.yaml / .json")
+    s_parser.add_argument("--clients", required=True, help="Service config: clients, tool tiers, context keys")
+    s_parser.add_argument("--audit", required=True, help="Audit trail (.db or .jsonl)")
+    s_parser.add_argument("--state", help="SQLite state database, so limits survive restarts")
+    s_parser.add_argument("--approvals", help="ApprovalQueue database; without it, approval-required calls are denied")
+    s_parser.add_argument("--quarantine", help="Quarantine database: refuse the agents and tools stopped in it")
+    s_parser.add_argument("--host", default="127.0.0.1")
+    s_parser.add_argument("--port", type=int, default=8787)
+    s_parser.add_argument("--allow-remote", action="store_true", help="Allow a non-loopback --host (plain HTTP)")
+    s_parser.set_defaults(func=cmd_serve)
+
+    t_parser = subparsers.add_parser("serve-token", help="Mint a client token for `serve`")
+    t_parser.set_defaults(func=cmd_serve_token)
 
     return parser
 
