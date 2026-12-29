@@ -361,10 +361,17 @@ class AlertManager:
         if self._audit_sink is not None:
             self._audit_sink.write(AlertEntry(self._clock(), by, action, key, severity, notifier, detail))
 
-    def process(self, alerts: Iterable[Alert], deliver: bool = True) -> ProcessResult:
+    def process(
+        self, alerts: Iterable[Alert], deliver: bool = True, source: Optional[str] = None, resolve: bool = True
+    ) -> ProcessResult:
         """Reconcile the currently-true alerts with stored state, enqueue
         what needs notifying, then (by default) deliver what's due. Safe to
-        call from several processes at once."""
+        call from several processes at once.
+
+        Absent alerts are resolved. A job that computes only one kind of
+        alert passes its `source` so it resolves only those; without it,
+        `marshal_ai.defend`'s alerts are left to the defend job. Pass
+        `resolve=False` when the batch is known to be incomplete."""
         current = {}
         for alert in alerts:  # duplicates in one batch: keep the most severe
             if alert.key not in current or _SEVERITY_RANK[alert.severity] > _SEVERITY_RANK[current[alert.key].severity]:
@@ -374,7 +381,8 @@ class AlertManager:
         events: list[tuple[str, str, str]] = []
         with self._tx():
             stored = {row[0]: row for row in self._conn.execute(
-                "SELECT key, state, severity, first_seen, last_notified FROM alerts WHERE state != 'resolved'")}
+                "SELECT key, state, severity, first_seen, last_notified, source FROM alerts "
+                "WHERE state != 'resolved'")}
             for key, alert in current.items():
                 row = stored.get(key)
                 if row is None:
@@ -386,7 +394,7 @@ class AlertManager:
                     result.opened.append(key)
                     events.append(("opened", key, alert.severity))
                     continue
-                _, state, severity, first_seen, last_notified = row
+                _, state, severity, first_seen, last_notified, _ = row
                 worse = _SEVERITY_RANK[alert.severity] > _SEVERITY_RANK[severity]
                 due = state == "open" and now - last_notified >= self._renotify
                 self._conn.execute(
@@ -405,7 +413,7 @@ class AlertManager:
                     self._enqueue("reminder", alert, first_seen, now)
                     result.reminded.append(key)
             for key, row in stored.items():
-                if key in current:
+                if not resolve or key in current or (row[5] != source if source else row[5] == "defend"):
                     continue
                 full = self._conn.execute(
                     "SELECT severity, title, detail, source, first_seen FROM alerts WHERE key = ?", (key,)).fetchone()

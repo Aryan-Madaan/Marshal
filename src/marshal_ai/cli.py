@@ -22,6 +22,9 @@ Usage:
     python -m marshal_ai.cli alerts list alerts.db
     python -m marshal_ai.cli alerts ack alerts.db health:tool:wire_transfer --as oncall@company --reason "on it"
     python -m marshal_ai.cli health audit.db --window 900
+    python -m marshal_ai.cli defend audit.db                   # what is attacking? (dry run)
+    python -m marshal_ai.cli defend audit.db --quarantine quarantine.db --contain high --alerts alerts.db
+    python -m marshal_ai.cli defend aws-prod=aws.db onprem=onprem.db   # several environments at once
     python -m marshal_ai.cli inventory audit.jsonl            # Mermaid graph
     python -m marshal_ai.cli archive audit.db 2026-q1.jsonl.gz --older-than-days 180
     python -m marshal_ai.cli verify audit.db 2026-q1.jsonl.gz 2026-q2.jsonl.gz
@@ -32,13 +35,15 @@ Usage:
     python -m marshal_ai.cli serve policies.yaml --clients service.yaml --audit audit.db --approvals approvals.db
     python -m marshal_ai.cli scan .                           # security check of an agent project
 
-`health`, `inventory` and `replay` read a JSONLAuditSink file or a SQLiteAuditSink
-database (`.db`/`.sqlite`). `redteam` exits non-zero when any scenario
-fails, so it can gate CI; `verify` does when the audit chain (and any
-archives, given oldest first) doesn't check out. `replay` shows what a
+`health`, `inventory`, `replay` and `defend` read a JSONLAuditSink file or a
+SQLiteAuditSink database (`.db`/`.sqlite`). `redteam` exits non-zero when any
+scenario fails, so it can gate CI; `verify` does when the audit chain (and
+any archives, given oldest first) doesn't check out. `replay` shows what a
 changed policy file would have decided differently on recorded traffic; with
 `--fail-on` it exits non-zero when a listed change occurs, or when there was
-nothing to compare.
+nothing to compare. `defend` is one pass for cron: it exits 2 when it could
+not run or a trail was unreadable or failed verification, otherwise 1 when
+something high or critical was found.
 """
 
 from __future__ import annotations
@@ -51,8 +56,11 @@ import signal
 import sqlite3
 import sys
 import time
+from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
 
 from marshal_ai._terminal import _terminal_safe
 from marshal_ai.audit import AuditableEvent, JSONLAuditSink, is_denied
@@ -289,6 +297,114 @@ def cmd_health(args: argparse.Namespace) -> None:
     from marshal_ai.health import assess, render_health_markdown
 
     _print_safe_lines(render_health_markdown(assess(_open_sink(args.path), window_seconds=args.window)))
+
+
+def _cannot_run(message: str) -> None:
+    print(_terminal_safe(message), file=sys.stderr)
+    raise SystemExit(2)
+
+
+def _labelled_trails(arguments: list[str]) -> dict[str, str]:
+    """`label=path` arguments, or one bare path under the empty label."""
+    trails: dict[str, str] = {}
+    for argument in arguments:
+        match = re.match(r"([A-Za-z0-9_.-]+)=(.+)", argument)
+        label, path = match.groups() if match and not Path(argument).is_file() else ("", argument)
+        if not label and len(arguments) > 1:
+            _cannot_run(f"with several trails, label each one: <name>={path}")
+        if label in trails:
+            _cannot_run(f"duplicate trail label {label!r}")
+        if Path(path).resolve() in [Path(other).resolve() for other in trails.values()]:
+            _cannot_run(f"{path} is given twice, which would count every event twice")
+        trails[label] = path
+    return trails
+
+
+def _read_trail(path: str, since: float) -> "tuple[Optional[list[AuditableEvent]], Optional[str]]":
+    """(entries, problem). Entries are None when nothing could be read; a
+    trail that fails its hash chain is still read, and reported."""
+    try:
+        if not Path(path).is_file():
+            return None, "no such file"
+        if not path.endswith((".db", ".sqlite", ".sqlite3")):
+            return JSONLAuditSink(path).query(since=since), None
+        # Opening a SQLiteAuditSink creates its table, which would turn the wrong database into a clean trail.
+        with closing(sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)) as conn:
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'audit_entries'").fetchone():
+                return None, "not a Marshal audit database"
+        sink = _open_sink(path)
+        try:
+            chain = sink.verify()
+            problem = None if chain.ok else f"FAILED hash-chain verification (tampered?): {chain.reason}"
+            return sink.query(since=since), problem
+        finally:
+            sink.close()
+    except Exception as exc:  # whatever stops the read, this environment is not covered
+        return None, f"could not be read ({type(exc).__name__})"
+
+
+def cmd_defend(args: argparse.Namespace) -> None:
+    from marshal_ai.alerts import Alert, AlertManager
+    from marshal_ai.defend import HISTORY_SECONDS, contain, defense_alerts, detect, render_defense_report
+    from marshal_ai.quarantine import Quarantine
+
+    paths = _labelled_trails(args.trails)
+    if args.contain and not args.quarantine:
+        _cannot_run("--contain needs --quarantine <the database your agents check>")
+    # A mistyped path must not quarantine into a file nobody checks.
+    if args.quarantine and not Path(args.quarantine).is_file():
+        _cannot_run(f"no quarantine database at {args.quarantine}; use the one your agents' policies open")
+
+    now = time.time()
+    trails, problems = {}, {}
+    for label, path in paths.items():
+        entries, problem = _read_trail(path, now - args.window - HISTORY_SECONDS)
+        if entries is not None:
+            trails[label] = entries
+        if problem:
+            problems[label or path] = problem
+    detections = detect(trails, window_seconds=args.window, now=now) if trails else []
+
+    # A single sound trail takes the actions itself. With several none is the obvious place, and one that is
+    # unreadable or fails verification must not be written to.
+    record = None
+    if args.quarantine:
+        only = paths.get("") if not problems else None
+        record = _open_sink(only or f"{args.quarantine}.audit.jsonl")
+    quarantine = Quarantine(args.quarantine, audit_sink=record) if args.quarantine else None
+    try:
+        actions = []
+        if quarantine is not None:
+            try:
+                actions = contain(detections, quarantine, threshold=args.contain or "high",
+                                  dry_run=not args.contain, never=args.never, now=now)
+            except ValueError as exc:
+                _cannot_run(str(exc))
+        for label, problem in problems.items():
+            _print_safe_lines(f"PROBLEM: audit trail {label}: {problem}. Findings may be incomplete or wrong.")
+        for label, entries in trails.items():
+            if label:
+                _print_safe_lines(f"Read {label}: {len(entries)} entries.")
+        if trails:
+            _print_safe_lines(render_defense_report(detections, actions, args.quarantine or "quarantine.db"))
+        if args.alerts:
+            alerts = defense_alerts(detections, actions, quarantine, args.quarantine or "quarantine.db")
+            alerts += [
+                Alert(f"defend:trail:{label}", "critical", f"audit trail {label} is not trustworthy", problem, "defend")
+                for label, problem in problems.items()
+            ]
+            manager = AlertManager(args.alerts, audit_sink=record)
+            try:
+                manager.process(alerts, source="defend", resolve=not problems)
+            finally:
+                manager.close()
+    finally:
+        if quarantine is not None:
+            quarantine.close()
+    if problems:
+        raise SystemExit(2)
+    if any(d.rule.severity in ("high", "critical") for d in detections):
+        raise SystemExit(1)
 
 
 def cmd_inventory(args: argparse.Namespace) -> None:
@@ -569,6 +685,16 @@ def build_parser() -> argparse.ArgumentParser:
     h_parser.add_argument("path")
     h_parser.add_argument("--window", type=float, default=900.0, help="Trailing window in seconds (default 900)")
     h_parser.set_defaults(func=cmd_health)
+
+    d_parser = subparsers.add_parser("defend", help="Find attacks in audit trails and, if asked, contain them")
+    d_parser.add_argument("trails", nargs="+", metavar="[name=]audit", help="Audit trails (.jsonl or .db)")
+    d_parser.add_argument("--window", type=float, default=900.0, help="Trailing window in seconds (default 900)")
+    d_parser.add_argument("--quarantine", help="Quarantine database; without --contain, only preview")
+    d_parser.add_argument("--contain", choices=["low", "medium", "high", "critical"],
+                          help="Quarantine agents found at this severity or above")
+    d_parser.add_argument("--alerts", help="Record the findings in this AlertManager database")
+    d_parser.add_argument("--never", action="append", default=[], metavar="agent:ID", help="Never contain (repeatable)")
+    d_parser.set_defaults(func=cmd_defend)
 
     i_parser = subparsers.add_parser("inventory", help="Agents, tools, MCP servers and models as a Mermaid graph")
     i_parser.add_argument("path")

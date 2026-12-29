@@ -131,6 +131,15 @@ from marshal_ai.grants import Grant, GrantApprovalHandler, GrantEntry, Grants
 from marshal_ai.service import DecisionService, ServiceClient
 from marshal_ai.sinks_postgres import PostgresAuditSink
 from marshal_ai.scan import ScanFinding, ScanReport, render_scan_markdown, scan_project
+from marshal_ai.defend import (
+    Detection,
+    DefenseAction,
+    DefenseRule,
+    contain,
+    defense_alerts,
+    detect,
+    render_defense_report,
+)
 from marshal_ai.sinks import (
     ArchiveResult,
     ChainAnchor,
@@ -159,7 +168,7 @@ from marshal_ai.reports import (
 # used for `marshal_ai.otel` and `marshal_ai.integrations`: optional-
 # backend code stays out of the core namespace, reached one import away.
 
-__version__ = "0.26.0"
+__version__ = "0.27.0"
 
 __all__ = [
     "AuditableEvent",
@@ -334,4 +343,11 @@ __all__ = [
     "ScanReport",
     "render_scan_markdown",
     "scan_project",
+    "Detection",
+    "DefenseAction",
+    "DefenseRule",
+    "contain",
+    "defense_alerts",
+    "detect",
+    "render_defense_report",
 ]

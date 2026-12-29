@@ -461,6 +461,7 @@ def test_agent_names_inside_other_entries_are_pseudonymized(tmp_path):
     q.quarantine("tool", "wire", reason="r", by="op@co")
     sink.write(AlertEntry(1.0, "marshal", "opened", "health:agent:bot@co", "critical"))
     sink.write(AlertEntry(1.0, "marshal", "opened", "health:tool:wire", "critical"))
+    sink.write(AlertEntry(1.0, "marshal", "opened", "defend:agent:tool_probing:bot@co", "critical"))
     FlowTracker(audit_sink=sink).add(Principal("bot@co", on_behalf_of=Principal("alice@co")), ["x"], "test")
     FlowTracker(audit_sink=sink, session_key=lambda p: "chat-of-alice@co").add(Principal("bot@co"), ["y"], "test")
 
@@ -469,9 +470,10 @@ def test_agent_names_inside_other_entries_are_pseudonymized(tmp_path):
     bot, alice = sink.pseudonym_for("bot@co"), sink.pseudonym_for("alice@co")
     entries = inner.all_entries()
     assert [e.subject for e in entries[:2]] == [bot, "wire"]
-    assert [e.alert_key for e in entries[2:4]] == [f"health:agent:{bot}", "health:tool:wire"]
-    assert entries[4].session == f"{bot}/{alice}"
-    assert entries[5].session == sink.pseudonym_for("chat-of-alice@co")
+    assert [e.alert_key for e in entries[2:5]] == [
+        f"health:agent:{bot}", "health:tool:wire", f"defend:agent:tool_probing:{bot}"]
+    assert entries[5].session == f"{bot}/{alice}"
+    assert entries[6].session == sink.pseudonym_for("chat-of-alice@co")
 
 
 def test_cli(tmp_path, capsys):

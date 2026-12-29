@@ -50,7 +50,8 @@ _HANDLER_IDENTITIES = frozenset({
     "redteam-decline",
 })
 _VIA_GRANT = re.compile(r"(.*?)( via grant g-[0-9a-f]+)?", re.DOTALL)
-_AGENT_ALERT = "health:agent:"
+# Alert keys that end in an agent id.
+_AGENT_ALERT = re.compile(r"(health:agent:|defend:agent:[a-z_]+:)(.*)", re.DOTALL)
 
 
 class PseudonymizingAuditSink(AuditSink):
@@ -105,8 +106,8 @@ class PseudonymizingAuditSink(AuditSink):
                 changes["approved_by"] = self._hide(who) + (grant or "")
         if "subject_kind" in names and entry.subject_kind == "agent":
             changes["subject"] = self._hide(entry.subject)
-        if "alert_key" in names and entry.alert_key.startswith(_AGENT_ALERT):
-            changes["alert_key"] = _AGENT_ALERT + self._hide(entry.alert_key[len(_AGENT_ALERT):])
+        if "alert_key" in names and (alert := _AGENT_ALERT.fullmatch(entry.alert_key)):
+            changes["alert_key"] = alert[1] + self._hide(alert[2])
         if "session" in names:
             # The default session key is the delegation chain: keep it
             # matching the pseudonyms. A custom key is opaque: hash it whole.
