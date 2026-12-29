@@ -101,17 +101,23 @@ build-backend = "hatchling.build"
 # removal unnoticed. One exception: langsmith (imported by langchain-core)
 # still calls asyncio.iscoroutinefunction, deprecated on Python 3.14+ —
 # third-party code Marshal can't fix. Its auto-registered pytest plugin is
-# disabled for the same reason.
+# disabled for the same reason. a2a-sdk warns about its own tracing default
+# on import; Marshal doesn't use it.
 addopts = "-p no:langsmith_plugin"
 filterwarnings = [
     "error::DeprecationWarning",
     "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:langsmith",
+    "ignore:Legacy A2A tracing is deprecated:DeprecationWarning",
 ]
 
 [tool.uv]
 # grpcio's first release with CPython 3.15 wheels; without this the
 # resolver reuses an older grpcio's sdist on 3.15 (see the weaviate extra).
-constraint-dependencies = ["grpcio>=1.85; python_version >= '3.15'"]
+# bcrypt (via chromadb) dropped its Intel macOS wheels after 5.0.0.
+constraint-dependencies = [
+    "grpcio>=1.85; python_version >= '3.15'",
+    "bcrypt<=5.0.0; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+]
 # Resolve the lockfile so every supported desktop/CI platform gets a
 # version with real wheels (onnxruntime dropped Intel macOS wheels).
 required-environments = [

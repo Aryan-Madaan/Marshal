@@ -138,10 +138,12 @@ jobs:
       - name: Audit the locked dependency set
         # The four chromadb advisories are in chromadb's HTTP server, which
         # Marshal never runs, and have no fixed release yet — see
-        # SECURITY.md. Every other advisory fails the build.
+        # SECURITY.md. Every other advisory fails the build. Python is pinned
+        # because pip-audit skips what isn't installable on the Python it
+        # runs on: 3.15 has no chromadb, so it would never be checked.
         run: |
           uv export --frozen --extra dev --no-emit-project --no-hashes -o requirements-audit.txt
-          uvx pip-audit@2.9.0 -r requirements-audit.txt --no-deps --disable-pip --progress-spinner off \
+          uvx --python 3.13 pip-audit@2.9.0 -r requirements-audit.txt --no-deps --disable-pip --progress-spinner off \
             --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 \
             --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
 
