@@ -102,7 +102,8 @@ tool_policy (`marshal_ai.tools`):
   - `sensitive_data` (wrapper) -> `SensitiveDataToolPolicy`:
     `block_detectors` (optional list of detector names — must be a subset
     of `marshal_ai.DEFAULT_DETECTORS`' names; omit for the built-in default),
-    `scan_results` (bool, default false).
+    `scan_results` (`false` by default; `true` redacts everything detected in
+    what a tool returns, `credentials` only what `block_detectors` names).
   - `result_size` (wrapper) -> `ResultSizePolicy`: `max_chars` (int).
   - `lethal_trifecta` (wrapper) -> `LethalTrifectaPolicy`:
     `tool_capabilities` (dict tool -> list of labels), `default_capabilities`
@@ -567,8 +568,8 @@ _KNOWN_DETECTOR_NAMES: frozenset[str] = frozenset(d.name for d in DEFAULT_DETECT
 def _build_sensitive_data_tool_policy(params: dict[str, Any], base: ToolPolicy) -> ToolPolicy:
     raw_block = params.pop("block_detectors", None)
     scan_results = params.pop("scan_results", False)
-    if not isinstance(scan_results, bool):
-        raise PolicyConfigError("'scan_results' must be true or false")
+    if not isinstance(scan_results, bool) and scan_results != "credentials":
+        raise PolicyConfigError("'scan_results' must be true, false or \"credentials\"")
     _reject_unknown(params)
     if raw_block is None:
         return SensitiveDataToolPolicy(base=base, scan_results=scan_results, audit_sink=_LOAD_SINK.get())

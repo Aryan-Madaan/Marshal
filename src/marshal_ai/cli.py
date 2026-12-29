@@ -6,6 +6,7 @@ stand up" answer. It is deliberately not a web dashboard — see
 answer, which is where production visibility should actually live.
 
 Usage:
+    python -m marshal_ai.cli init policies.yaml               # write a safe policy file by answering questions
     python -m marshal_ai.cli tail audit.jsonl
     python -m marshal_ai.cli tail audit.jsonl -n 20 --principal alice
     python -m marshal_ai.cli tail audit.jsonl --denied-only
@@ -603,11 +604,46 @@ def cmd_scan(args: argparse.Namespace) -> None:
     print(json.dumps(report.to_dict(), indent=2) + "\n" if args.json else render_scan_markdown(report), end="")
     if args.fail_on and report.failed(args.fail_on):
         raise SystemExit(1)
+def cmd_init(args: argparse.Namespace) -> None:
+    from marshal_ai.starter import run_init
+
+    try:
+        status = run_init(
+            args.path, args.tool, args.allow_host, args.daily_budget, args.model_price, sys.stdin.isatty()
+        )
+    except (ValueError, OSError) as exc:
+        raise SystemExit("\n".join(_terminal_safe(line) for line in str(exc).split("\n")))
+    except (EOFError, KeyboardInterrupt):
+        raise SystemExit("\nstopped; nothing was written")
+    if status:
+        raise SystemExit(status)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="marshal_ai", description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    init_parser = subparsers.add_parser(
+        "init", help="Write a safe policy file from plain answers about your agent's tools"
+    )
+    init_parser.add_argument("path", help="New file to write: policies.yaml (or .json)")
+    init_parser.add_argument(
+        "--tool", action="append", default=[], metavar="NAME=TRAIT[,TRAIT]",
+        help="A tool and what it does: reads_private, reads_outside, sends_out, changes_things, irreversible, "
+             "none, or unsure. Repeat for each tool; leave out to be asked",
+    )
+    init_parser.add_argument(
+        "--allow-host", action="append", default=[], metavar="HOST",
+        help="A website tools may contact, e.g. api.ourco.example or *.ourco.example (repeatable)",
+    )
+    init_parser.add_argument(
+        "--daily-budget", type=float, metavar="USD", help="Most one conversation may spend on models per day"
+    )
+    init_parser.add_argument(
+        "--model-price", action="append", default=[], metavar="NAME=INPUT,OUTPUT",
+        help="Your model's price in USD per million tokens (needed for --daily-budget to apply)",
+    )
+    init_parser.set_defaults(func=cmd_init)
 
     tail_parser = subparsers.add_parser("tail", help="Print entries from a JSONL audit log")
     tail_parser.add_argument("path", help="Path to the JSONLAuditSink file")

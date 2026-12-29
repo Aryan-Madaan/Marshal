@@ -35,7 +35,7 @@ import re
 import time
 import unicodedata
 from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
-from typing import TYPE_CHECKING, Any, Iterable, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Iterable, Literal, Mapping, Optional, Union
 
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, register_entry_type
@@ -306,9 +306,13 @@ class SensitiveDataToolPolicy(ToolPolicyWrapper):
     The tool's own object is never mutated; an unchanged result is returned
     as is. A result nested deeper than 64 levels, or containing itself, is
     withheld. In shadow mode the guard returns the original, so the finding
-    is recorded as `audited_only`, not `redacted`. Stated limit: any other object (a custom class, a generator,
-    a dataframe) is returned unchanged and unscanned, as is text encoded
-    inside it (base64, UTF-16, compressed).
+    is recorded as `audited_only`, not `redacted`. Stated limit: any other
+    object (a custom class, a generator, a dataframe) is returned unchanged
+    and unscanned, as is text encoded inside it (base64, UTF-16, compressed).
+
+    `scan_results="credentials"` redacts only what `block_detectors` names
+    (by default credentials and hidden text), for an agent that needs the
+    email addresses and phone numbers its tools look up.
 
     Pass the *same* `audit_sink` you give the `ToolGuard` so findings land
     in the shared trail rather than nowhere.
@@ -320,12 +324,19 @@ class SensitiveDataToolPolicy(ToolPolicyWrapper):
         scanner: Optional[SensitiveDataScanner] = None,
         block_detectors: Iterable[str] = DEFAULT_BLOCK_DETECTORS,
         audit_sink: Optional[AuditSink] = None,
-        scan_results: bool = False,
+        scan_results: Union[bool, Literal["credentials"]] = False,
     ) -> None:
+        if scan_results not in (True, False, "credentials"):
+            raise ValueError("scan_results must be True, False or 'credentials'")
         super().__init__(base)
         self._scanner = scanner if scanner is not None else SensitiveDataScanner()
         self._scan_results = scan_results
         self._block_detectors = frozenset(block_detectors)
+        self._result_scanner = self._scanner
+        if scan_results == "credentials":
+            self._result_scanner = SensitiveDataScanner(
+                d for d in self._scanner._detectors if d.name in self._block_detectors
+            )
         self._audit_sink = audit_sink
 
     def evaluate(self, request: ToolCallRequest) -> ToolDecision:
@@ -371,7 +382,7 @@ class SensitiveDataToolPolicy(ToolPolicyWrapper):
         if not self._scan_results:
             return result
         counts: dict[str, int] = {}
-        redacted = _redact_nested(self._scanner, request.tool_name, result, counts, {}, 0)
+        redacted = _redact_nested(self._result_scanner, request.tool_name, result, counts, {}, 0)
         write_finding(
             self._audit_sink, request.principal, "tool_result", request.tool_name,
             [Finding(name, count) for name, count in counts.items()],

@@ -641,3 +641,11 @@ def test_a2a_responses_are_rewritten_or_withheld():
     assert same is original
     with pytest.raises(ToolResultBlocked):
         after(_governor(max_chars=5), POISON)
+
+
+def test_credentials_only_leaves_contact_details_readable():
+    config = {"tool_policy": {"base": {"type": "allow_all"}, "wrappers": [
+        {"type": "sensitive_data", "scan_results": "credentials"}]}}
+    key = "AKIA" + "Q7RBTXMZ4K2PLW9N"
+    guard = ToolGuard(lambda: f"ann@shop.example {key}", load_policies(config).tool_policy, tool_name="crm")
+    assert guard.call(Principal("bot"), {}) == "ann@shop.example [REDACTED:AWS_ACCESS_KEY_ID]"

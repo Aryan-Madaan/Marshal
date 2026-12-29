@@ -172,7 +172,8 @@ _POLICY_GAPS = {
     "lethal-trifecta": ("medium", "Your rules let outside text steer private data out",
                         "In the lethal_trifecta wrapper set on_violation to require_approval or deny."),
     "poisoned-result": ("medium", "Your rules don't check what tools send back",
-                        "Set `scan_results: true` on the sensitive_data wrapper."),
+                        "Set `scan_results: true` on the sensitive_data wrapper, or `credentials` to leave "
+                        "contact details readable."),
     "destructive-unapproved": ("medium", "Your rules run high-risk actions without asking a person",
                                "In the risk_tier rules set `high` to require_approval or deny."),
     "retry-loop": ("low", "Your rules don't stop an agent stuck in a loop",
