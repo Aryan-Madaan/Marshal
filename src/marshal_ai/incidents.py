@@ -184,6 +184,8 @@ def _builtin_signal_of(data: dict[str, Any]) -> Optional[str]:
         return "credential_blocked"
     if kind == "mcp_tool_definition" and data.get("status") in ("changed", "shadowed"):
         return f"mcp_tool_{data['status']}"
+    if kind == "model_call" and "failing closed" in data.get("reason", ""):
+        return "policy_error"
     if kind == "tool_call":
         reason = data.get("reason", "")
         if "lethal trifecta" in reason:

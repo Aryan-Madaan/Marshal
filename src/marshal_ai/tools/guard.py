@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Optional
@@ -10,6 +11,7 @@ from typing import Any, Callable, Optional
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, InMemoryAuditSink, register_entry_type
 from marshal_ai.policy import GuardMode, Principal
+from marshal_ai.state import StateUnavailable
 from marshal_ai.tools.approval import (
     ApprovalHandler,
     ApprovalPending,
@@ -24,6 +26,8 @@ from marshal_ai.tools.base import (
 from marshal_ai.tools.policies import (
     AllowAllTools,
 )
+
+_log = logging.getLogger("marshal_ai")
 
 
 def _snapshot(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -341,6 +345,10 @@ class ToolGuard:
         )
         try:
             self._policy.record_outcome(request, success, latency_ms, error)
+        except StateUnavailable as exc:
+            # The call already ran; losing the report must not turn it into
+            # an error. The next decision fails closed if this persists.
+            _log.warning("outcome of tool %s not recorded: state store unavailable (%s)", self._tool_name, exc)
         finally:
             if self._audit_outcomes:
                 self._write_outcome(principal, success, latency_ms, error)

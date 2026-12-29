@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
@@ -11,12 +12,16 @@ from marshal_ai.audit import AuditSink, InMemoryAuditSink, register_entry_type
 from marshal_ai.models.base import (
     ModelCallDenied,
     ModelCallRequest,
+    ModelDecision,
     ModelPolicy,
 )
 from marshal_ai.models.policies import (
     AllowAllModels,
 )
 from marshal_ai.policy import GuardMode, Principal
+from marshal_ai.state import StateUnavailable
+
+_log = logging.getLogger("marshal_ai")
 
 
 @dataclass(frozen=True)
@@ -165,12 +170,20 @@ class ModelGuard:
         working exactly as if governance weren't wired in yet.
         """
         request = ModelCallRequest(logical_name, principal, context or {})
-        decision = self._policy.resolve(request)
+        # Fail closed, like ToolGuard: a policy that raises is an audited
+        # denial, recorded with the exception type only.
+        try:
+            decision = self._policy.resolve(request)
+        except Exception as exc:
+            decision = ModelDecision("deny", None, f"policy error ({type(exc).__name__}) — failing closed")
         shadow = self._mode == "shadow"
 
         resolved_model = decision.resolved_model
         if shadow and decision.outcome != "allow":
-            resolved_model = self._shadow_fallback_model(request)
+            try:
+                resolved_model = self._shadow_fallback_model(request)
+            except Exception:
+                resolved_model = logical_name
 
         self._audit_sink.write(
             ModelCallEntry(
@@ -205,7 +218,10 @@ class ModelGuard:
         budget-tracking policies (e.g. `BudgetPolicy`) can update spend —
         and so the usage itself shows up in the audit trail, not just as
         invisible internal policy state."""
-        self._policy.record_usage(principal, model, prompt_tokens, completion_tokens)
+        try:
+            self._policy.record_usage(principal, model, prompt_tokens, completion_tokens)
+        except StateUnavailable as exc:
+            _log.warning("usage of %s not counted: state store unavailable (%s)", model, exc)
         self._audit_sink.write(
             ModelUsageEntry(
                 timestamp=time.time(),
@@ -231,7 +247,10 @@ class ModelGuard:
         outcome itself lands in the audit trail. Call this for *every*
         attempt, success or failure; `record_usage` above only fires on
         success and only carries cost, not reliability."""
-        self._policy.record_outcome(principal, model, success, latency_ms, error)
+        try:
+            self._policy.record_outcome(principal, model, success, latency_ms, error)
+        except StateUnavailable as exc:
+            _log.warning("outcome of %s not recorded: state store unavailable (%s)", model, exc)
         self._audit_sink.write(
             ModelOutcomeEntry(
                 timestamp=time.time(),

@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import threading
-import time
 from dataclasses import dataclass
 from typing import Any, Iterable, Optional
 
+from marshal_ai.state import InMemoryState, StateStore, fingerprint
 from marshal_ai.tools.base import (
     ToolCallRequest,
     ToolDecision,
@@ -164,26 +163,23 @@ class RateLimitPolicy(ToolPolicyWrapper):
     principal is attempting something, not just how often they succeed.
     Denies outright once the limit is exceeded; does not touch
     `redact_arguments`, which always defers to the base policy.
+
+    `state` makes the limit hold across processes (`marshal_ai.state`);
+    `state_name` keeps two limits on one store apart.
     """
 
-    def __init__(self, base: ToolPolicy, max_calls: int, window_seconds: float) -> None:
+    def __init__(
+        self, base: ToolPolicy, max_calls: int, window_seconds: float,
+        state: Optional[StateStore] = None, state_name: str = "tool_rate_limit",
+    ) -> None:
         super().__init__(base)
         self._max_calls = max_calls
         self._window_seconds = window_seconds
-        self._calls: dict[str, list[float]] = {}
-        self._lock = threading.Lock()
-
-    def _record_and_count(self, principal_id: str) -> int:
-        now = time.monotonic()
-        cutoff = now - self._window_seconds
-        with self._lock:
-            recent = [t for t in self._calls.get(principal_id, []) if t >= cutoff]
-            recent.append(now)
-            self._calls[principal_id] = recent
-            return len(recent)
+        self._state = state if state is not None else InMemoryState()
+        self._name = state_name
 
     def evaluate(self, request: ToolCallRequest) -> ToolDecision:
-        count = self._record_and_count(request.principal.id)
+        count = self._state.hit(f"{self._name}:{request.principal.id}", self._window_seconds)
         if count > self._max_calls:
             return ToolDecision(
                 "deny",
@@ -230,48 +226,33 @@ class RunawayAgentPolicy(ToolPolicyWrapper):
         identical_call_threshold: int,
         window_seconds: float,
         failed_call_threshold: Optional[int] = None,
+        state: Optional[StateStore] = None,
+        state_name: str = "tool_runaway",
     ) -> None:
         super().__init__(base)
         self._identical_call_threshold = identical_call_threshold
         self._window_seconds = window_seconds
         self._failed_call_threshold = failed_call_threshold
-        self._recent_calls: dict[str, list[tuple[float, str, dict[str, Any]]]] = {}
-        self._recent_failures: dict[str, list[float]] = {}
-        self._tripped: set[str] = set()
-        self._lock = threading.Lock()
+        self._state = state if state is not None else InMemoryState()
+        self._name = state_name
 
-    def _identical_count(self, request: ToolCallRequest) -> int:
-        now = time.monotonic()
-        cutoff = now - self._window_seconds
-        with self._lock:
-            recent = [
-                (t, name, args)
-                for t, name, args in self._recent_calls.get(request.principal.id, [])
-                if t >= cutoff
-            ]
-            recent.append((now, request.tool_name, request.arguments))
-            self._recent_calls[request.principal.id] = recent
-            return sum(
-                1
-                for _, name, args in recent
-                if name == request.tool_name and args == request.arguments
-            )
+    def _key(self, what: str, principal_id: str) -> str:
+        return f"{self._name}:{what}:{principal_id}"
 
     def evaluate(self, request: ToolCallRequest) -> ToolDecision:
         principal_id = request.principal.id
-        with self._lock:
-            already_tripped = principal_id in self._tripped
-        if already_tripped:
+        if self.is_tripped(principal_id):
             return ToolDecision(
                 "deny",
                 f"runaway-agent breaker tripped for {principal_id!r} — "
                 f"requires a human reset() before this principal can call anything again",
             )
 
-        count = self._identical_count(request)
+        count = self._state.hit(
+            self._key("calls", principal_id), self._window_seconds, fingerprint(request.tool_name, request.arguments)
+        )
         if count >= self._identical_call_threshold:
-            with self._lock:
-                self._tripped.add(principal_id)
+            self._state.add_members(self._key("tripped", principal_id), ["tripped"])
             return ToolDecision(
                 "deny",
                 f"runaway-agent breaker tripped for {principal_id!r}: {count} identical "
@@ -291,26 +272,19 @@ class RunawayAgentPolicy(ToolPolicyWrapper):
         if success or self._failed_call_threshold is None:
             return
         principal_id = request.principal.id
-        now = time.monotonic()
-        with self._lock:
-            recent = [t for t in self._recent_failures.get(principal_id, []) if t >= now - self._window_seconds]
-            recent.append(now)
-            self._recent_failures[principal_id] = recent
-            if len(recent) >= self._failed_call_threshold:
-                self._tripped.add(principal_id)
+        if self._state.hit(self._key("failures", principal_id), self._window_seconds) >= self._failed_call_threshold:
+            self._state.add_members(self._key("tripped", principal_id), ["tripped"])
 
     def reset(self, principal_id: str) -> None:
         """Clear a tripped principal so they can call tools again — the
         explicit human decision this class requires instead of a timeout.
         A no-op if that principal was never tripped."""
-        with self._lock:
-            self._tripped.discard(principal_id)
-            self._recent_calls.pop(principal_id, None)
-            self._recent_failures.pop(principal_id, None)
+        # The trip flag goes last: a crash part-way leaves them tripped.
+        for what in ("calls", "failures", "tripped"):
+            self._state.clear(self._key(what, principal_id))
 
     def is_tripped(self, principal_id: str) -> bool:
-        with self._lock:
-            return principal_id in self._tripped
+        return bool(self._state.members(self._key("tripped", principal_id)))
 
 
 class ToolCircuitBreakerPolicy(ToolPolicyWrapper):
@@ -324,22 +298,18 @@ class ToolCircuitBreakerPolicy(ToolPolicyWrapper):
     failure; only calls that actually ran and raised (or, through
     `GovernedMCPSession`, returned `is_error`) do."""
 
-    def __init__(self, base: ToolPolicy, failure_threshold: int, window_seconds: float) -> None:
+    def __init__(
+        self, base: ToolPolicy, failure_threshold: int, window_seconds: float,
+        state: Optional[StateStore] = None, state_name: str = "tool_breaker",
+    ) -> None:
         super().__init__(base)
         self._failure_threshold = failure_threshold
         self._window_seconds = window_seconds
-        self._failures: dict[str, list[float]] = {}
-        self._lock = threading.Lock()
-
-    def _recent(self, tool_name: str) -> int:
-        cutoff = time.monotonic() - self._window_seconds
-        with self._lock:
-            recent = [t for t in self._failures.get(tool_name, []) if t >= cutoff]
-            self._failures[tool_name] = recent
-            return len(recent)
+        self._state = state if state is not None else InMemoryState()
+        self._name = state_name
 
     def evaluate(self, request: ToolCallRequest) -> ToolDecision:
-        failures = self._recent(request.tool_name)
+        failures = self.recent_failure_count(request.tool_name)
         if failures >= self._failure_threshold:
             return ToolDecision(
                 "deny",
@@ -357,8 +327,7 @@ class ToolCircuitBreakerPolicy(ToolPolicyWrapper):
     ) -> None:
         self._base.record_outcome(request, success, latency_ms, error)
         if not success:
-            with self._lock:
-                self._failures.setdefault(request.tool_name, []).append(time.monotonic())
+            self._state.hit(f"{self._name}:{request.tool_name}", self._window_seconds)
 
     def recent_failure_count(self, tool_name: str) -> int:
-        return self._recent(tool_name)
+        return self._state.count(f"{self._name}:{tool_name}", self._window_seconds)

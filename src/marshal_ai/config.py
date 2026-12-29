@@ -219,6 +219,7 @@ from marshal_ai.sensitive import (
     SensitiveDataPolicy,
     SensitiveDataToolPolicy,
 )
+from marshal_ai.state import StateStore
 from marshal_ai.tools import (
     AllowAllTools,
     ArgumentRedaction,
@@ -397,6 +398,25 @@ def _build_sensitive_data_policy(params: dict[str, Any], base: Policy) -> Policy
     return SensitiveDataPolicy(base=base)
 
 
+# What the load in progress shares between the policies it builds: the
+# caller's StateStore, and the state names already taken on it.
+_LOAD_STATE: contextvars.ContextVar[tuple[Optional[StateStore], set[str]]] = contextvars.ContextVar("marshal_load_state")
+
+
+def _state_args(params: dict[str, Any], default_name: str) -> dict[str, Any]:
+    """`state=`/`state_name=` for a stateful policy. Two policies of one
+    type in a file need distinct `name:`s on a shared store, or each
+    would count the other's events."""
+    name = _as_str(params.pop("name", default_name), "'name'")
+    state, taken = _LOAD_STATE.get((None, set()))
+    if state is None:
+        return {}
+    if name in taken:
+        raise PolicyConfigError(f"state name {name!r} is used twice — give each policy its own 'name'")
+    taken.add(name)
+    return {"state": state, "state_name": name}
+
+
 # The FlowTracker for the load in progress: created lazily by the first
 # flow wrapper, shared by every other one in the same load_policies call.
 _LOAD_TRACKER: contextvars.ContextVar[Optional[list[FlowTracker]]] = contextvars.ContextVar(
@@ -409,7 +429,7 @@ def _shared_tracker() -> FlowTracker:
     if holder is None:
         raise PolicyConfigError("flow wrappers can only be built inside load_policies")
     if not holder:
-        holder.append(FlowTracker())
+        holder.append(FlowTracker(state=_LOAD_STATE.get((None, set()))[0]))
     return holder[0]
 
 
@@ -482,8 +502,9 @@ def _build_redacting_tool_policy(params: dict[str, Any], base: ToolPolicy) -> To
 def _build_rate_limit_policy(params: dict[str, Any], base: ToolPolicy) -> ToolPolicy:
     max_calls = _as_int(_require(params, "max_calls"), "'max_calls'")
     window_seconds = _as_number(_require(params, "window_seconds"), "'window_seconds'")
+    state_args = _state_args(params, "tool_rate_limit")
     _reject_unknown(params)
-    return RateLimitPolicy(base=base, max_calls=max_calls, window_seconds=window_seconds)
+    return RateLimitPolicy(base=base, max_calls=max_calls, window_seconds=window_seconds, **state_args)
 
 
 def _build_runaway_agent_policy(params: dict[str, Any], base: ToolPolicy) -> ToolPolicy:
@@ -492,17 +513,20 @@ def _build_runaway_agent_policy(params: dict[str, Any], base: ToolPolicy) -> Too
     failed = params.pop("failed_call_threshold", None)
     if failed is not None:
         failed = _as_int(failed, "'failed_call_threshold'")
+    state_args = _state_args(params, "tool_runaway")
     _reject_unknown(params)
     return RunawayAgentPolicy(
-        base=base, identical_call_threshold=threshold, window_seconds=window_seconds, failed_call_threshold=failed
+        base=base, identical_call_threshold=threshold, window_seconds=window_seconds, failed_call_threshold=failed,
+        **state_args,
     )
 
 
 def _build_tool_circuit_breaker_policy(params: dict[str, Any], base: ToolPolicy) -> ToolPolicy:
     failure_threshold = _as_int(_require(params, "failure_threshold"), "'failure_threshold'")
     window_seconds = _as_number(_require(params, "window_seconds"), "'window_seconds'")
+    state_args = _state_args(params, "tool_breaker")
     _reject_unknown(params)
-    return ToolCircuitBreakerPolicy(base, failure_threshold=failure_threshold, window_seconds=window_seconds)
+    return ToolCircuitBreakerPolicy(base, failure_threshold=failure_threshold, window_seconds=window_seconds, **state_args)
 
 
 def _build_jurisdictional_risk_tier_policy(params: dict[str, Any], base: ToolPolicy) -> ToolPolicy:
@@ -584,6 +608,8 @@ def _build_budget_policy(params: dict[str, Any], base: ModelPolicy) -> ModelPoli
     raw_pricing = _as_dict(_require(params, "pricing"), "'pricing'")
     limit_usd = _as_number(_require(params, "limit_usd"), "'limit_usd'")
     enforce_estimates = params.pop("enforce_estimates", False)
+    period = params.pop("period", None)
+    state_args = _state_args(params, "model_budget")
     if not isinstance(enforce_estimates, bool):
         raise PolicyConfigError(f"'enforce_estimates' must be a boolean, got {type(enforce_estimates).__name__}")
     _reject_unknown(params)
@@ -598,21 +624,24 @@ def _build_budget_policy(params: dict[str, Any], base: ModelPolicy) -> ModelPoli
         prompt_rate = _as_number(rate_list[0], f"pricing[{model!r}][0]")
         completion_rate = _as_number(rate_list[1], f"pricing[{model!r}][1]")
         pricing[model] = (prompt_rate, completion_rate)
-    return BudgetPolicy(base=base, pricing=pricing, limit_usd=limit_usd, enforce_estimates=enforce_estimates)
+    return BudgetPolicy(base=base, pricing=pricing, limit_usd=limit_usd, enforce_estimates=enforce_estimates,
+                        period=period, **state_args)
 
 
 def _build_model_rate_limit_policy(params: dict[str, Any], base: ModelPolicy) -> ModelPolicy:
     max_calls = _as_int(_require(params, "max_calls"), "'max_calls'")
     window_seconds = _as_number(_require(params, "window_seconds"), "'window_seconds'")
+    state_args = _state_args(params, "model_rate_limit")
     _reject_unknown(params)
-    return ModelRateLimitPolicy(base, max_calls=max_calls, window_seconds=window_seconds)
+    return ModelRateLimitPolicy(base, max_calls=max_calls, window_seconds=window_seconds, **state_args)
 
 
 def _build_model_runaway_policy(params: dict[str, Any], base: ModelPolicy) -> ModelPolicy:
     threshold = _as_int(_require(params, "identical_call_threshold"), "'identical_call_threshold'")
     window_seconds = _as_number(_require(params, "window_seconds"), "'window_seconds'")
+    state_args = _state_args(params, "model_runaway")
     _reject_unknown(params)
-    return ModelRunawayPolicy(base, identical_call_threshold=threshold, window_seconds=window_seconds)
+    return ModelRunawayPolicy(base, identical_call_threshold=threshold, window_seconds=window_seconds, **state_args)
 
 
 def _build_residency_policy(params: dict[str, Any], base: ModelPolicy) -> ModelPolicy:
@@ -641,8 +670,9 @@ def _build_retention_policy(params: dict[str, Any], base: ModelPolicy) -> ModelP
 def _build_circuit_breaker_policy(params: dict[str, Any], base: ModelPolicy) -> ModelPolicy:
     failure_threshold = _as_int(_require(params, "failure_threshold"), "'failure_threshold'")
     window_seconds = _as_number(_require(params, "window_seconds"), "'window_seconds'")
+    state_args = _state_args(params, "model_breaker")
     _reject_unknown(params)
-    return CircuitBreakerPolicy(base=base, failure_threshold=failure_threshold, window_seconds=window_seconds)
+    return CircuitBreakerPolicy(base=base, failure_threshold=failure_threshold, window_seconds=window_seconds, **state_args)
 
 
 register_builder("retrieval", "attribute", "base", _build_attribute_policy)
@@ -825,11 +855,16 @@ def _load_source(source: "str | Path | dict[str, Any]") -> Any:
     )
 
 
-def load_policies(source: "str | Path | dict[str, Any]") -> LoadedPolicies:
+def load_policies(source: "str | Path | dict[str, Any]", state: Optional[StateStore] = None) -> LoadedPolicies:
     """Build a `LoadedPolicies` from `source` — a path (`str`/`Path`) to a
     `.json`/`.yaml`/`.yml` file, or an already-parsed `dict` (e.g. if your
     application loads config itself and wants to hand over just the
     resulting mapping). See the module docstring for the full schema.
+
+    `state` (`marshal_ai.state`) is shared by every stateful policy in the
+    file, so its limits hold across processes. It's an argument rather than
+    a config key because where the state lives is a property of the
+    deployment, not of the rules.
 
     Raises `PolicyConfigError` — and only ever that, wrapping anything
     more specific (`json.JSONDecodeError`, `yaml.YAMLError`, a real policy
@@ -856,12 +891,14 @@ def load_policies(source: "str | Path | dict[str, Any]") -> LoadedPolicies:
     built: dict[str, Any] = {}
     tracker_holder: list[FlowTracker] = []
     token = _LOAD_TRACKER.set(tracker_holder)
+    state_token = _LOAD_STATE.set((state, set()))
     try:
         for config_key, surface in _SURFACE_KEYS.items():
             if config_key in data:
                 built[surface] = _build_surface(config_key, surface, data[config_key])
     finally:
         _LOAD_TRACKER.reset(token)
+        _LOAD_STATE.reset(state_token)
 
     canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
     return LoadedPolicies(

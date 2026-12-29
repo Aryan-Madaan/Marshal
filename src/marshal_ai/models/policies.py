@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Literal, Optional
 
 from marshal_ai.models.base import (
     ModelCallRequest,
@@ -14,6 +13,7 @@ from marshal_ai.models.base import (
     ModelPolicyWrapper,
 )
 from marshal_ai.policy import Principal
+from marshal_ai.state import InMemoryState, StateStore, fingerprint
 
 
 class AllowAllModels(ModelPolicy):
@@ -78,11 +78,14 @@ class AllowlistModelPolicy(ModelPolicy):
         return [c.name for c in self._qualifying(request)[1:]]
 
 
+_PERIOD_FORMATS = {"hour": "%Y-%m-%dT%H", "day": "%Y-%m-%d", "month": "%Y-%m"}
+
+
 class BudgetPolicy(ModelPolicyWrapper):
     """Wraps another policy, keeping its routing decision unchanged, and
     additionally denies once a principal's tracked spend hits `limit_usd`.
 
-    Spend is tracked per-principal, in-process, from `record_usage` calls,
+    Spend is tracked per-principal from `record_usage` calls,
     and by default the limit is enforced on the *next* call once prior
     usage has been reported. With `enforce_estimates=True`, a call is also
     refused up front when its estimated cost would take the principal past
@@ -96,6 +99,11 @@ class BudgetPolicy(ModelPolicyWrapper):
     unbudgeted/unpriced (that model's usage silently doesn't count toward
     spend) rather than raising — call out unpriced models in your own
     monitoring if that matters for your setup.
+
+    `period` ("hour", "day", "month"; UTC calendar periods) resets the
+    budget each period; without it the limit is a lifetime total for as
+    long as the state lives. `state` (`marshal_ai.state`) makes the budget
+    hold across processes and restarts.
     """
 
     def __init__(
@@ -104,14 +112,28 @@ class BudgetPolicy(ModelPolicyWrapper):
         pricing: dict[str, tuple[float, float]],
         limit_usd: float,
         enforce_estimates: bool = False,
+        period: Optional[Literal["hour", "day", "month"]] = None,
+        state: Optional[StateStore] = None,
+        state_name: str = "model_budget",
+        clock: Callable[[], float] = time.time,
     ) -> None:
+        if period is not None and period not in _PERIOD_FORMATS:
+            raise ValueError(f"period must be one of {sorted(_PERIOD_FORMATS)} or None, got {period!r}")
         # pricing: model name -> (usd per 1K prompt tokens, usd per 1K completion tokens)
         super().__init__(base)
         self._pricing = pricing
         self._limit_usd = limit_usd
         self._enforce_estimates = enforce_estimates
-        self._spent: dict[str, float] = {}
-        self._lock = threading.Lock()
+        self._period = period
+        self._state = state if state is not None else InMemoryState()
+        self._name = state_name
+        self._clock = clock
+
+    def _key(self, principal_id: str) -> str:
+        if self._period is None:
+            return f"{self._name}:{principal_id}"
+        bucket = time.strftime(_PERIOD_FORMATS[self._period], time.gmtime(self._clock()))
+        return f"{self._name}:{bucket}:{principal_id}"
 
     def _estimated_cost(self, model: Optional[str], context: dict[str, Any]) -> Optional[float]:
         if model not in self._pricing:
@@ -127,8 +149,7 @@ class BudgetPolicy(ModelPolicyWrapper):
         decision = self._base.resolve(request)
         if decision.outcome != "allow":
             return decision
-        with self._lock:
-            spent = self._spent.get(request.principal.id, 0.0)
+        spent = self.spent_by(request.principal.id)
         if spent >= self._limit_usd:
             return ModelDecision(
                 "deny",
@@ -155,12 +176,11 @@ class BudgetPolicy(ModelPolicyWrapper):
             return
         prompt_rate, completion_rate = self._pricing[model]
         cost = (prompt_tokens / 1000) * prompt_rate + (completion_tokens / 1000) * completion_rate
-        with self._lock:
-            self._spent[principal.id] = self._spent.get(principal.id, 0.0) + cost
+        self._state.add(self._key(principal.id), cost)
 
     def spent_by(self, principal_id: str) -> float:
-        with self._lock:
-            return self._spent.get(principal_id, 0.0)
+        """Spend in the current period (or ever, without `period`)."""
+        return self._state.add(self._key(principal_id), 0)
 
 
 def _first_compliant(
@@ -421,22 +441,18 @@ class CircuitBreakerPolicy(ModelPolicyWrapper):
     broken one.
     """
 
-    def __init__(self, base: ModelPolicy, failure_threshold: int, window_seconds: float) -> None:
+    def __init__(
+        self, base: ModelPolicy, failure_threshold: int, window_seconds: float,
+        state: Optional[StateStore] = None, state_name: str = "model_breaker",
+    ) -> None:
         super().__init__(base)
         self._failure_threshold = failure_threshold
         self._window_seconds = window_seconds
-        self._failures: dict[str, list[float]] = {}
-        self._lock = threading.Lock()
-
-    def _prune(self, model: str, now: float) -> list[float]:
-        cutoff = now - self._window_seconds
-        return [t for t in self._failures.get(model, []) if t >= cutoff]
+        self._state = state if state is not None else InMemoryState()
+        self._name = state_name
 
     def _is_healthy(self, model: str) -> bool:
-        with self._lock:
-            recent = self._prune(model, time.monotonic())
-            self._failures[model] = recent
-        return len(recent) < self._failure_threshold
+        return self.recent_failure_count(model) < self._failure_threshold
 
     def resolve(self, request: ModelCallRequest) -> ModelDecision:
         decision = self._base.resolve(request)
@@ -474,13 +490,10 @@ class CircuitBreakerPolicy(ModelPolicyWrapper):
     ) -> None:
         self._base.record_outcome(principal, model, success, latency_ms, error)
         if not success:
-            with self._lock:
-                recent = self._prune(model, time.monotonic())
-                recent.append(time.monotonic())
-                self._failures[model] = recent
+            self._state.hit(f"{self._name}:{model}", self._window_seconds)
 
     def recent_failure_count(self, model: str) -> int:
-        return len(self._prune(model, time.monotonic()))
+        return self._state.count(f"{self._name}:{model}", self._window_seconds)
 
 
 class ModelRateLimitPolicy(ModelPolicyWrapper):
@@ -489,20 +502,18 @@ class ModelRateLimitPolicy(ModelPolicyWrapper):
     trailing `window_seconds`. Every attempt counts, including ones the
     base policy denies anyway."""
 
-    def __init__(self, base: ModelPolicy, max_calls: int, window_seconds: float) -> None:
+    def __init__(
+        self, base: ModelPolicy, max_calls: int, window_seconds: float,
+        state: Optional[StateStore] = None, state_name: str = "model_rate_limit",
+    ) -> None:
         super().__init__(base)
         self._max_calls = max_calls
         self._window_seconds = window_seconds
-        self._calls: dict[str, list[float]] = {}
-        self._lock = threading.Lock()
+        self._state = state if state is not None else InMemoryState()
+        self._name = state_name
 
     def resolve(self, request: ModelCallRequest) -> ModelDecision:
-        now = time.monotonic()
-        with self._lock:
-            recent = [t for t in self._calls.get(request.principal.id, []) if t >= now - self._window_seconds]
-            recent.append(now)
-            self._calls[request.principal.id] = recent
-            count = len(recent)
+        count = self._state.hit(f"{self._name}:{request.principal.id}", self._window_seconds)
         if count > self._max_calls:
             return ModelDecision(
                 "deny", None,
@@ -526,44 +537,44 @@ class ModelRunawayPolicy(ModelPolicyWrapper):
     `RunawayAgentPolicy`, a tripped principal stays denied until
     `reset()` — a human decision, not a timeout."""
 
-    def __init__(self, base: ModelPolicy, identical_call_threshold: int, window_seconds: float) -> None:
+    def __init__(
+        self, base: ModelPolicy, identical_call_threshold: int, window_seconds: float,
+        state: Optional[StateStore] = None, state_name: str = "model_runaway",
+    ) -> None:
         super().__init__(base)
         self._threshold = identical_call_threshold
         self._window_seconds = window_seconds
-        self._recent: dict[str, list[tuple[float, str, str]]] = {}
-        self._tripped: set[str] = set()
-        self._lock = threading.Lock()
+        self._state = state if state is not None else InMemoryState()
+        self._name = state_name
+
+    def _key(self, what: str, principal_id: str) -> str:
+        return f"{self._name}:{what}:{principal_id}"
 
     def resolve(self, request: ModelCallRequest) -> ModelDecision:
         principal_id = request.principal.id
-        fingerprint = request.context.get("prompt_fingerprint")
-        with self._lock:
-            if principal_id in self._tripped:
+        if self.is_tripped(principal_id):
+            return ModelDecision(
+                "deny", None,
+                f"model runaway breaker tripped for {principal_id!r} — requires a human reset()",
+            )
+        prompt = request.context.get("prompt_fingerprint")
+        if isinstance(prompt, str):
+            count = self._state.hit(
+                self._key("calls", principal_id), self._window_seconds, fingerprint(request.logical_name, prompt)
+            )
+            if count >= self._threshold:
+                self._state.add_members(self._key("tripped", principal_id), ["tripped"])
                 return ModelDecision(
                     "deny", None,
-                    f"model runaway breaker tripped for {principal_id!r} — requires a human reset()",
+                    f"model runaway breaker tripped for {principal_id!r}: {count} identical prompts to "
+                    f"{request.logical_name!r} within {self._window_seconds:.0f}s "
+                    f"(threshold {self._threshold}) — requires a human reset()",
                 )
-            if isinstance(fingerprint, str):
-                now = time.monotonic()
-                recent = [r for r in self._recent.get(principal_id, []) if r[0] >= now - self._window_seconds]
-                recent.append((now, request.logical_name, fingerprint))
-                self._recent[principal_id] = recent
-                count = sum(1 for _, name, fp in recent if name == request.logical_name and fp == fingerprint)
-                if count >= self._threshold:
-                    self._tripped.add(principal_id)
-                    return ModelDecision(
-                        "deny", None,
-                        f"model runaway breaker tripped for {principal_id!r}: {count} identical prompts to "
-                        f"{request.logical_name!r} within {self._window_seconds:.0f}s "
-                        f"(threshold {self._threshold}) — requires a human reset()",
-                    )
         return self._base.resolve(request)
 
     def reset(self, principal_id: str) -> None:
-        with self._lock:
-            self._tripped.discard(principal_id)
-            self._recent.pop(principal_id, None)
+        for what in ("calls", "tripped"):
+            self._state.clear(self._key(what, principal_id))
 
     def is_tripped(self, principal_id: str) -> bool:
-        with self._lock:
-            return principal_id in self._tripped
+        return bool(self._state.members(self._key("tripped", principal_id)))

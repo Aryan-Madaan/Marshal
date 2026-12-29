@@ -49,7 +49,6 @@ yourself. Call `tracker.reset(principal)` when a session genuinely ends.
 
 from __future__ import annotations
 
-import threading
 import time
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Literal, Optional
@@ -57,6 +56,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterable, Literal, Optional
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, register_entry_type
 from marshal_ai.policy import Policy, PolicyWrapper, Principal
+from marshal_ai.state import InMemoryState, StateStore
 from marshal_ai.tools import (
     ToolCallRequest,
     ToolDecision,
@@ -102,54 +102,53 @@ register_entry_type("flow_label", FlowLabelEntry)
 
 
 class FlowTracker:
-    """Which flow labels each session has accumulated. Thread-safe and
-    in-process; labels only ever accumulate until `reset()`, so a session
-    can never "forget" it read untrusted content."""
+    """Which flow labels each session has accumulated. Labels only ever
+    accumulate until `reset()`, so a session can never "forget" it read
+    untrusted content. Pass `state` (`marshal_ai.state`) when one session's
+    calls can land on different processes."""
 
     def __init__(
         self,
         audit_sink: Optional[AuditSink] = None,
         session_key: Callable[[Principal], str] = default_session_key,
+        state: Optional[StateStore] = None,
+        state_name: str = "flow",
     ) -> None:
         self._audit_sink = audit_sink
         self._session_key = session_key
-        self._labels: dict[str, frozenset[str]] = {}
-        self._lock = threading.Lock()
+        self._state = state if state is not None else InMemoryState()
+        self._name = state_name
+
+    def _key(self, principal: Principal) -> str:
+        return f"{self._name}:{self._session_key(principal)}"
 
     def session_of(self, principal: Principal) -> str:
         return self._session_key(principal)
 
     def labels(self, principal: Principal) -> frozenset[str]:
-        with self._lock:
-            return self._labels.get(self._session_key(principal), frozenset())
+        return self._state.members(self._key(principal))
 
     def add(self, principal: Principal, labels: Iterable[str], source: str) -> frozenset[str]:
         """Record `labels` for this principal's session; returns the labels
         that were new. Audits a `FlowLabelEntry` only when something new
         was added, so repeated reads of the same kind of source stay quiet."""
-        key = self._session_key(principal)
-        with self._lock:
-            before = self._labels.get(key, frozenset())
-            after = before | frozenset(labels)
-            self._labels[key] = after
-        added = after - before
+        added = self._state.add_members(self._key(principal), labels)
         if added and self._audit_sink is not None:
             self._audit_sink.write(
                 FlowLabelEntry(
                     timestamp=time.time(),
                     principal_id=principal.id,
-                    session=key,
+                    session=self._session_key(principal),
                     source=source,
                     labels_added=sorted(added),
-                    labels_now=sorted(after),
+                    labels_now=sorted(self.labels(principal)),
                     on_behalf_of=principal.delegation_chain,
                 )
             )
         return added
 
     def reset(self, principal: Principal) -> None:
-        with self._lock:
-            self._labels.pop(self._session_key(principal), None)
+        self._state.clear(self._key(principal))
 
 
 def _as_labels(value: Any) -> frozenset[str]:
