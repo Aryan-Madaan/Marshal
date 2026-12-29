@@ -145,12 +145,11 @@ further exactly as you would if you'd constructed it yourself):
     since it's just a list of known names, but authoring new regexes
     through config would be exactly the "new DSL" this module refuses to
     become.
-  - `SensitiveDataPolicy.audit_sink` / `SensitiveDataToolPolicy.audit_sink`
-    — an `AuditSink` instance. There is no sink object in a declarative
-    config, so findings from a config-built `sensitive_data` wrapper are
-    still redacted/blocked correctly but are NOT separately logged as
-    `SensitiveDataEntry` records unless you construct that one policy by
-    hand with the same sink your guard uses.
+  - `AuditSink` — not a config key, since where the trail goes is a
+    property of the deployment. Pass `load_policies(audit_sink=)`, normally
+    the guards' own sink, and `sensitive_data` findings, `egress` refusals
+    and flow labels are logged to it; without it they are still enforced
+    but not separately recorded.
   - `ApprovalHandler` (`CLIApprovalHandler`/`AutoApprove`/your own) — passed
     to `ToolGuard` directly, not part of any `ToolPolicy` this module builds.
   - Any custom `Policy`/`ToolPolicy`/`ModelPolicy` subclass you've written
@@ -193,6 +192,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from marshal_ai.audit import AuditSink
 from marshal_ai.models import (
     AllowAllModels,
     AllowlistModelPolicy,
@@ -221,7 +221,7 @@ from marshal_ai.sensitive import (
     SensitiveDataPolicy,
     SensitiveDataToolPolicy,
 )
-from marshal_ai.state import StateStore
+from marshal_ai.state import InMemoryState, StateStore
 from marshal_ai.tools import (
     AllowAllTools,
     ArgumentRedaction,
@@ -398,12 +398,14 @@ def _build_redacting_policy(params: dict[str, Any], base: Policy) -> Policy:
 
 def _build_sensitive_data_policy(params: dict[str, Any], base: Policy) -> Policy:
     _reject_unknown(params)
-    return SensitiveDataPolicy(base=base)
+    return SensitiveDataPolicy(base=base, audit_sink=_LOAD_SINK.get())
 
 
 # What the load in progress shares between the policies it builds: the
-# caller's StateStore, and the state names already taken on it.
-_LOAD_STATE: contextvars.ContextVar[tuple[Optional[StateStore], set[str]]] = contextvars.ContextVar("marshal_load_state")
+# caller's StateStore, the state names already taken on it, and the clock.
+_LOAD_STATE: contextvars.ContextVar[tuple[Optional[StateStore], set[str], Optional[Callable[[], float]]]] = (
+    contextvars.ContextVar("marshal_load_state")
+)
 
 
 def _state_args(params: dict[str, Any], default_name: str) -> dict[str, Any]:
@@ -411,9 +413,9 @@ def _state_args(params: dict[str, Any], default_name: str) -> dict[str, Any]:
     type in a file need distinct `name:`s on a shared store, or each
     would count the other's events."""
     name = _as_str(params.pop("name", default_name), "'name'")
-    state, taken = _LOAD_STATE.get((None, set()))
+    state, taken, clock = _LOAD_STATE.get((None, set(), None))
     if state is None:
-        return {}
+        return {} if clock is None else {"state": InMemoryState(clock=clock)}
     if name in taken:
         raise PolicyConfigError(f"state name {name!r} is used twice — give each policy its own 'name'")
     taken.add(name)
@@ -427,12 +429,16 @@ _LOAD_TRACKER: contextvars.ContextVar[Optional[list[FlowTracker]]] = contextvars
 )
 
 
+# The sink for the load in progress, for every built policy that records.
+_LOAD_SINK: contextvars.ContextVar[Optional[AuditSink]] = contextvars.ContextVar("marshal_load_sink", default=None)
+
+
 def _shared_tracker() -> FlowTracker:
     holder = _LOAD_TRACKER.get()
     if holder is None:
         raise PolicyConfigError("flow wrappers can only be built inside load_policies")
     if not holder:
-        holder.append(FlowTracker(state=_LOAD_STATE.get((None, set()))[0]))
+        holder.append(FlowTracker(audit_sink=_LOAD_SINK.get(), state=_LOAD_STATE.get((None, set(), None))[0]))
     return holder[0]
 
 
@@ -550,7 +556,9 @@ def _build_egress_policy(params: dict[str, Any], base: ToolPolicy) -> ToolPolicy
     on_violation = _as_str(params.pop("on_violation", "deny"), "'on_violation'")
     _reject_unknown(params)
     names = [_as_str(h, f"allowed_hosts[{i}]") for i, h in enumerate(hosts)]
-    return EgressPolicy(base, EgressAllowlist(names), on_violation=on_violation)  # type: ignore[arg-type]
+    return EgressPolicy(
+        base, EgressAllowlist(names), on_violation=on_violation, audit_sink=_LOAD_SINK.get()  # type: ignore[arg-type]
+    )
 
 
 _KNOWN_DETECTOR_NAMES: frozenset[str] = frozenset(d.name for d in DEFAULT_DETECTORS)
@@ -563,7 +571,7 @@ def _build_sensitive_data_tool_policy(params: dict[str, Any], base: ToolPolicy) 
         raise PolicyConfigError("'scan_results' must be true or false")
     _reject_unknown(params)
     if raw_block is None:
-        return SensitiveDataToolPolicy(base=base, scan_results=scan_results)
+        return SensitiveDataToolPolicy(base=base, scan_results=scan_results, audit_sink=_LOAD_SINK.get())
     block_list = _as_list(raw_block, "'block_detectors'")
     names = [_as_str(n, f"block_detectors[{i}]") for i, n in enumerate(block_list)]
     unknown_names = sorted(set(names) - _KNOWN_DETECTOR_NAMES)
@@ -572,7 +580,9 @@ def _build_sensitive_data_tool_policy(params: dict[str, Any], base: ToolPolicy) 
             f"block_detectors contains unknown detector name(s) {unknown_names}; "
             f"known detectors: {sorted(_KNOWN_DETECTOR_NAMES)}"
         )
-    return SensitiveDataToolPolicy(base=base, block_detectors=frozenset(names), scan_results=scan_results)
+    return SensitiveDataToolPolicy(
+        base=base, block_detectors=frozenset(names), scan_results=scan_results, audit_sink=_LOAD_SINK.get()
+    )
 
 
 def _build_result_size_policy(params: dict[str, Any], base: ToolPolicy) -> ToolPolicy:
@@ -622,6 +632,9 @@ def _build_budget_policy(params: dict[str, Any], base: ModelPolicy) -> ModelPoli
     enforce_estimates = params.pop("enforce_estimates", False)
     period = params.pop("period", None)
     state_args = _state_args(params, "model_budget")
+    clock = _LOAD_STATE.get((None, set(), None))[2]
+    if clock is not None:
+        state_args["clock"] = clock  # which `period` it is follows the same clock
     if not isinstance(enforce_estimates, bool):
         raise PolicyConfigError(f"'enforce_estimates' must be a boolean, got {type(enforce_estimates).__name__}")
     _reject_unknown(params)
@@ -868,7 +881,12 @@ def _load_source(source: "str | Path | dict[str, Any]") -> Any:
     )
 
 
-def load_policies(source: "str | Path | dict[str, Any]", state: Optional[StateStore] = None) -> LoadedPolicies:
+def load_policies(
+    source: "str | Path | dict[str, Any]",
+    state: Optional[StateStore] = None,
+    clock: Optional[Callable[[], float]] = None,
+    audit_sink: Optional[AuditSink] = None,
+) -> LoadedPolicies:
     """Build a `LoadedPolicies` from `source` — a path (`str`/`Path`) to a
     `.json`/`.yaml`/`.yml` file, or an already-parsed `dict` (e.g. if your
     application loads config itself and wants to hand over just the
@@ -878,6 +896,13 @@ def load_policies(source: "str | Path | dict[str, Any]", state: Optional[StateSt
     file, so its limits hold across processes. It's an argument rather than
     a config key because where the state lives is a property of the
     deployment, not of the rules.
+
+    `clock` runs windows and budget periods on a time other than now — what
+    `marshal_ai.replay` needs. It applies to the in-process state built
+    here; a `state` you pass keeps its own.
+
+    `audit_sink` is given to every built policy that records something
+    besides the guard's own decision (see "Left Python-only" above).
 
     Raises `PolicyConfigError` — and only ever that, wrapping anything
     more specific (`json.JSONDecodeError`, `yaml.YAMLError`, a real policy
@@ -904,7 +929,8 @@ def load_policies(source: "str | Path | dict[str, Any]", state: Optional[StateSt
     built: dict[str, Any] = {}
     tracker_holder: list[FlowTracker] = []
     token = _LOAD_TRACKER.set(tracker_holder)
-    state_token = _LOAD_STATE.set((state, set()))
+    state_token = _LOAD_STATE.set((state, set(), clock))
+    sink_token = _LOAD_SINK.set(audit_sink)
     try:
         for config_key, surface in _SURFACE_KEYS.items():
             if config_key in data:
@@ -912,6 +938,7 @@ def load_policies(source: "str | Path | dict[str, Any]", state: Optional[StateSt
     finally:
         _LOAD_TRACKER.reset(token)
         _LOAD_STATE.reset(state_token)
+        _LOAD_SINK.reset(sink_token)
 
     canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
     return LoadedPolicies(

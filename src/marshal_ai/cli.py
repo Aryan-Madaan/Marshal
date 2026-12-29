@@ -20,15 +20,20 @@ Usage:
     python -m marshal_ai.cli health audit.db --window 900
     python -m marshal_ai.cli inventory audit.jsonl            # Mermaid graph
     python -m marshal_ai.cli redteam policies.yaml --send-external send_email --destructive delete_account
+    python -m marshal_ai.cli replay audit.db new-policies.yaml --since-hours 168 --fail-on newly_allowed,newly_denied
+    python -m marshal_ai.cli replay audit.db new-policies.yaml --principals principals.yaml
 
-`health` and `inventory` read a JSONLAuditSink file or a SQLiteAuditSink
+`health`, `inventory` and `replay` read a JSONLAuditSink file or a SQLiteAuditSink
 database (`.db`/`.sqlite`). `redteam` exits non-zero when any scenario
-fails, so it can gate CI.
+fails, so it can gate CI. `replay` shows what a changed policy file would
+have decided differently on recorded traffic; with `--fail-on` it exits
+non-zero when a listed change occurs, or when there was nothing to compare.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import time
@@ -249,6 +254,57 @@ def cmd_redteam(args: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
+def _load_principals(path: str):
+    """`{principal id: [attributes]}` from a .json/.yaml file, for replay.
+    Strict: a typo here would quietly change what the gate compares."""
+    from marshal_ai.config import PolicyConfigError, _load_source
+    from marshal_ai.policy import Principal
+
+    raw = _load_source(path)
+    if not isinstance(raw, dict):
+        raise PolicyConfigError(f"{path}: expected a mapping of principal id to a list of attributes")
+    principals = {}
+    for pid, attributes in raw.items():
+        if not isinstance(pid, str) or not pid:
+            raise PolicyConfigError(f"{path}: principal ids must be non-empty strings, got {pid!r}")
+        if not isinstance(attributes, list) or not all(isinstance(a, str) for a in attributes):
+            raise PolicyConfigError(f"{path}: attributes of {pid!r} must be a list of strings")
+        principals[pid] = Principal(pid, frozenset(attributes))
+    return principals
+
+
+def cmd_replay(args: argparse.Namespace) -> None:
+    from marshal_ai.config import PolicyConfigError, load_policies
+    from marshal_ai.replay import CHANGE_KINDS, render_replay_markdown, replay
+
+    fail_on = [kind for kind in (args.fail_on or "").split(",") if kind]
+    allowed = (*CHANGE_KINDS, "needs_context")
+    unknown = sorted(set(fail_on) - set(allowed))
+    if unknown:
+        raise SystemExit(_terminal_safe(f"unknown --fail-on value(s) {unknown}; choose from {', '.join(allowed)}"))
+    # A missing trail would open as an empty one and pass any gate.
+    if not os.path.isfile(args.path):
+        raise SystemExit(_terminal_safe(f"no audit trail at {args.path}"))
+    since = time.time() - args.since_hours * 3600 if args.since_hours is not None else None
+    try:
+        principals = _load_principals(args.principals) if args.principals is not None else None
+        report = replay(
+            _open_sink(args.path), lambda clock: load_policies(args.policies, clock=clock),
+            since=since, principals=principals,
+        )
+    except PolicyConfigError as exc:
+        raise SystemExit(_terminal_safe(str(exc)))
+    _print_safe_lines(render_replay_markdown(report))
+    if not fail_on:
+        return
+    counts = {**report.changes, "needs_context": report.needs_context}
+    hit = [f"{kind}={counts[kind]}" for kind in fail_on if counts[kind]]
+    if hit:
+        raise SystemExit(f"replay gate failed: {', '.join(hit)}")
+    if not report.total + report.needs_context:
+        raise SystemExit("replay gate failed: no recorded decisions to compare")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="marshal_ai", description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -314,6 +370,14 @@ def build_parser() -> argparse.ArgumentParser:
     r_parser.add_argument("--destructive-tier", default="high")
     r_parser.add_argument("--default-tier", default="low")
     r_parser.set_defaults(func=cmd_redteam)
+
+    p_parser = subparsers.add_parser("replay", help="What a changed policy file would do to recorded traffic")
+    p_parser.add_argument("path", help="audit.jsonl or audit.db")
+    p_parser.add_argument("policies", help="The new policies.yaml / .json")
+    p_parser.add_argument("--since-hours", type=float, help="Compare only the last N hours")
+    p_parser.add_argument("--fail-on", help="Comma-separated changes that exit 1, e.g. newly_allowed,newly_denied")
+    p_parser.add_argument("--principals", help="yaml/json file: principal id (as in the trail) -> list of attributes")
+    p_parser.set_defaults(func=cmd_replay)
 
     return parser
 
