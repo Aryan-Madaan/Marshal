@@ -10,7 +10,9 @@
 Principal ids are often personal data (an email, an employee number), and
 an audit trail is long-lived, widely read and exported. This sink
 replaces every identity field — `principal_id`, the `on_behalf_of`
-delegation chain, and an incident's `affected_principals` — with a keyed
+delegation chain, a grant's `grantee`, an incident's `affected_principals`,
+a tool call's `approved_by`, a quarantined agent's name, an agent health
+alert's key and a flow label's `session` — with a keyed
 pseudonym (`"p-" + HMAC-SHA256(key, id)[:16 bytes]`) *before* the entry
 reaches the wrapped sink, so the stored trail (and any copy of it) never
 contains the raw id.
@@ -24,21 +26,31 @@ in a secrets manager; rotating it starts a new pseudonym space.
 
 Stated limit: this protects identifiers, not content. Free-text fields a
 policy writes (a reason that quotes a value, a retrieval query) are
-stored as-is; Marshal's own reasons avoid identities, but a custom
-policy's may not.
+stored as-is; Marshal's own reasons name no caller or operator, but a
+custom policy's may.
 """
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 from dataclasses import fields, is_dataclass, replace
 from typing import Any, Optional
 
 from marshal_ai.audit import AuditableEvent, AuditSink
 
-_IDENTITY_FIELDS = ("principal_id",)
+_IDENTITY_FIELDS = ("principal_id", "grantee")
 _IDENTITY_LIST_FIELDS = ("on_behalf_of", "affected_principals")
+
+# `approved_by` values Marshal's own handlers use when no person is named.
+# Anything else, including a custom handler's identity, is treated as one.
+_HANDLER_IDENTITIES = frozenset({
+    "approver", "approval-queue", "auto-approve", "cli-approver", "host", "litellm-no-interactive-approval",
+    "redteam-decline",
+})
+_VIA_GRANT = re.compile(r"(.*?)( via grant g-[0-9a-f]+)?", re.DOTALL)
+_AGENT_ALERT = "health:agent:"
 
 
 class PseudonymizingAuditSink(AuditSink):
@@ -57,6 +69,13 @@ class PseudonymizingAuditSink(AuditSink):
         digest = hmac.new(self._key, identity.encode("utf-8"), hashlib.sha256).hexdigest()
         return self._prefix + digest[:32]
 
+    def _hide(self, identity: str) -> str:
+        """An entry built from an already pseudonymous trail keeps its
+        pseudonyms. Matched on the whole shape: a real id may well start
+        with the prefix ("p-smith")."""
+        done = identity.startswith(self._prefix) and re.fullmatch("[0-9a-f]{32}", identity[len(self._prefix):])
+        return identity if done else self.pseudonym_for(identity)
+
     def _pseudonymize(self, entry: AuditableEvent) -> AuditableEvent:
         if not is_dataclass(entry):
             raise TypeError(
@@ -67,13 +86,34 @@ class PseudonymizingAuditSink(AuditSink):
         changes: dict[str, Any] = {}
         for name in _IDENTITY_FIELDS:
             value = getattr(entry, name, None) if name in names else None
-            if isinstance(value, str) and value and not value.startswith(self._prefix):
-                changes[name] = self.pseudonym_for(value)
+            if isinstance(value, str) and value:
+                changes[name] = self._hide(value)
         for name in _IDENTITY_LIST_FIELDS:
             value = getattr(entry, name, None) if name in names else None
             if value:
-                changes[name] = [self.pseudonym_for(v) if isinstance(v, str) else v for v in value]
+                changes[name] = [self._hide(v) if isinstance(v, str) else v for v in value]
+        changes.update(self._embedded_identities(entry, names))
         return replace(entry, **changes) if changes else entry
+
+    def _embedded_identities(self, entry: Any, names: set[str]) -> dict[str, str]:
+        """Identities that are only part of a field, or only sometimes one."""
+        changes: dict[str, str] = {}
+        approved_by = entry.approved_by if "approved_by" in names else None
+        if isinstance(approved_by, str) and approved_by:
+            who, grant = _VIA_GRANT.fullmatch(approved_by).groups()  # type: ignore[union-attr]
+            if who not in _HANDLER_IDENTITIES:
+                changes["approved_by"] = self._hide(who) + (grant or "")
+        if "subject_kind" in names and entry.subject_kind == "agent":
+            changes["subject"] = self._hide(entry.subject)
+        if "alert_key" in names and entry.alert_key.startswith(_AGENT_ALERT):
+            changes["alert_key"] = _AGENT_ALERT + self._hide(entry.alert_key[len(_AGENT_ALERT):])
+        if "session" in names:
+            # The default session key is the delegation chain: keep it
+            # matching the pseudonyms. A custom key is opaque: hash it whole.
+            chain = [entry.principal_id, *entry.on_behalf_of]
+            parts = chain if entry.session == "/".join(chain) else [entry.session]
+            changes["session"] = "/".join(map(self._hide, parts))
+        return changes
 
     def write(self, entry: AuditableEvent) -> None:
         self._inner.write(self._pseudonymize(entry))

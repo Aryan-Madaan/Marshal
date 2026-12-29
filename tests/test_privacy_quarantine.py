@@ -156,3 +156,15 @@ def test_denial_reasons_name_no_agent_or_operator(tmp_path):
             with pytest.raises(ModelCallDenied):
                 ModelGuard(policy, sink).resolve(alice, "chat", context)
     assert "@co" not in path.read_text()
+
+
+def test_an_id_that_looks_like_the_prefix_is_still_hidden_and_a_pseudonym_is_not_hidden_twice():
+    inner = InMemoryAuditSink()
+    sink = PseudonymizingAuditSink(inner, key=KEY)
+    known = sink.pseudonym_for("alice")
+    guard = ToolGuard(tool=lambda: 1, audit_sink=sink, tool_name="t")
+    guard.call(Principal("p-smith", on_behalf_of=Principal("p-jones")), {})
+    guard.call(Principal(known, on_behalf_of=Principal(known)), {})
+    first, second = inner.all_entries()
+    assert (first.principal_id, first.on_behalf_of) == (sink.pseudonym_for("p-smith"), [sink.pseudonym_for("p-jones")])
+    assert (second.principal_id, second.on_behalf_of) == (known, [known])

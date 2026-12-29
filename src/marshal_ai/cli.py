@@ -15,6 +15,10 @@ Usage:
     python -m marshal_ai.cli approvals decline approvals.db apr-1234 --as maria@company --note "not eligible"
     python -m marshal_ai.cli quarantine add quarantine.db tool wire_transfer --as oncall@company --reason "INC-42"
     python -m marshal_ai.cli quarantine list quarantine.db
+    python -m marshal_ai.cli grants issue grants.db support-agent issue_refund --as oncall@company \\
+        --reason "backlog" --minutes 120 --uses 20 --min amount=0 --max amount=50 --any order_id
+    python -m marshal_ai.cli grants list grants.db
+    python -m marshal_ai.cli grants revoke grants.db g-1a2b --as oncall@company --reason "done"
     python -m marshal_ai.cli alerts list alerts.db
     python -m marshal_ai.cli alerts ack alerts.db health:tool:wire_transfer --as oncall@company --reason "on it"
     python -m marshal_ai.cli health audit.db --window 900
@@ -33,6 +37,7 @@ non-zero when a listed change occurs, or when there was nothing to compare.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -192,6 +197,63 @@ def cmd_quarantine(args: argparse.Namespace) -> None:
         q.close()
 
 
+def _grant_constraints(args: argparse.Namespace) -> dict:
+    """`--max amount=50` and friends, merged into `Grants.issue` constraints.
+    A value is read as JSON when it parses (50, true), else as a string."""
+    constraints: dict = {}
+    pairs = [(op, item) for op in ("max", "min", "equals") for item in getattr(args, op)]
+    pairs += [("any", f"{name}=true") for name in args.any]
+    for op, item in pairs:
+        name, separator, raw = item.partition("=")
+        if not name or not separator or op in constraints.get(name, {}):
+            raise ValueError(f"--{op} takes name=value, once per name: {item!r}")
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            value = raw
+        constraints.setdefault(name, {})[op] = value
+    return constraints
+
+
+def cmd_grants(args: argparse.Namespace) -> None:
+    from marshal_ai.grants import Grants
+
+    audit = getattr(args, "audit", None)
+    grants = Grants(args.path, audit_sink=_open_sink(audit) if audit else None)
+    try:
+        if args.action == "list":
+            records = grants.active()
+            if not records:
+                print("no active grants")
+            for g in records:
+                subject = " for anyone" if g.any_subject else f" for {'/'.join(g.on_behalf_of)}" if g.on_behalf_of else ""
+                server = f" on MCP server {g.mcp_server}" if g.mcp_server else ""
+                print(_terminal_safe(
+                    f"{g.id}  {g.agent}{subject} may call {g.tool}{server}  "
+                    f"args={'any' if g.constraints is None else g.constraints}  used {g.uses}/{g.max_uses}  "
+                    f"until {datetime.fromtimestamp(g.expires_at, tz=timezone.utc):%Y-%m-%d %H:%M} UTC  "
+                    f"by {g.by}  — {g.reason}"
+                ))
+            return
+        try:
+            if args.action == "revoke":
+                grants.revoke(args.id, by=args.by, reason=args.reason)
+                message = f"revoked: {args.id}"
+            else:
+                grant = grants.issue(
+                    args.agent, args.tool, by=args.by, reason=args.reason,
+                    expires_in_seconds=args.minutes * 60, max_uses=args.uses,
+                    constraints=_grant_constraints(args) or None, any_arguments=args.any_arguments,
+                    on_behalf_of=args.on_behalf_of, any_subject=args.any_subject, mcp_server=args.mcp_server,
+                )
+                message = f"issued: {grant.id}"
+        except (KeyError, ValueError) as exc:
+            raise SystemExit(_terminal_safe(str(exc)))
+        print(_terminal_safe(message))
+    finally:
+        grants.close()
+
+
 def cmd_alerts(args: argparse.Namespace) -> None:
     from marshal_ai.alerts import AlertManager
 
@@ -341,6 +403,35 @@ def build_parser() -> argparse.ArgumentParser:
     q_parser.add_argument("--reason", help="Why (recorded)")
     q_parser.add_argument("--audit", help="Also write the action to this audit trail (.jsonl or .db)")
     q_parser.set_defaults(func=cmd_quarantine)
+
+    g_parser = subparsers.add_parser("grants", help="Issue, revoke or list time- and use-limited standing approvals")
+    g_actions = g_parser.add_subparsers(dest="action", required=True)
+    g_issue = g_actions.add_parser("issue", help="Pre-approve one tool for one agent, within bounds")
+    g_revoke = g_actions.add_parser("revoke", help="Withdraw a grant, effective immediately")
+    g_list = g_actions.add_parser("list", help="Grants that can still be used")
+    for sub in (g_issue, g_revoke, g_list):
+        sub.add_argument("path", help="Path to the Grants database")
+        sub.set_defaults(func=cmd_grants)
+    g_issue.add_argument("agent")
+    g_issue.add_argument("tool")
+    g_revoke.add_argument("id")
+    for sub in (g_issue, g_revoke):
+        sub.add_argument("--as", dest="by", required=True, help="Who is acting (recorded)")
+        sub.add_argument("--reason", required=True, help="Why (recorded)")
+        sub.add_argument("--audit", help="Also write the action to this audit trail (.jsonl or .db)")
+    g_issue.add_argument("--minutes", type=float, required=True, help="Lifetime, at most 1440")
+    g_issue.add_argument("--uses", type=int, required=True, help="How many calls it covers")
+    for flag, metavar, text in (
+        ("--max", "NAME=N", "Numeric upper bound on an argument"),
+        ("--min", "NAME=N", "Numeric lower bound on an argument"),
+        ("--equals", "NAME=VALUE", "Exact value of an argument (JSON, else a string)"),
+        ("--any", "NAME", "An argument that may take any value"),
+    ):
+        g_issue.add_argument(flag, action="append", default=[], metavar=metavar, help=text)
+    g_issue.add_argument("--any-arguments", action="store_true", help="No constraints: cover any arguments")
+    g_issue.add_argument("--on-behalf-of", action="append", help="Delegation chain, nearest first (repeatable)")
+    g_issue.add_argument("--mcp-server", help="The MCP server_id offering the tool (omit for non-MCP tools)")
+    g_issue.add_argument("--any-subject", action="store_true", help="Whoever the agent is acting for")
 
     a_parser = subparsers.add_parser("alerts", help="List, acknowledge, or inspect undeliverable alerts")
     a_parser.add_argument("action", choices=["list", "ack", "dead"])
