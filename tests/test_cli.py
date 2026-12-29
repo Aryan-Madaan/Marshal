@@ -1,3 +1,6 @@
+import subprocess
+import sys
+
 from marshal_ai.audit import JSONLAuditSink
 from marshal_ai.cli import build_parser, main
 from marshal_ai.models import AllowlistModelPolicy, ModelCandidate, ModelGuard
@@ -193,3 +196,9 @@ def test_quarantine_health_inventory_and_redteam_commands(tmp_path, capsys):
     with pytest.raises(SystemExit) as failed:
         main(["redteam", str(weak), "--send-external", "send_email"])
     assert failed.value.code == 1 and "FAIL" in capsys.readouterr().out
+
+
+def test_module_runs_without_warnings():
+    """`import marshal_ai` must not import the CLI, or `-m` warns on every run."""
+    done = subprocess.run([sys.executable, "-W", "error", "-m", "marshal_ai.cli", "--help"], capture_output=True, text=True)
+    assert (done.returncode, done.stderr) == (0, "")

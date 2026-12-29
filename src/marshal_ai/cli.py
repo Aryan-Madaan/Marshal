@@ -30,6 +30,7 @@ Usage:
     python -m marshal_ai.cli replay audit.db new-policies.yaml --principals principals.yaml
     python -m marshal_ai.cli serve-token                      # a client's token, and the digest to configure
     python -m marshal_ai.cli serve policies.yaml --clients service.yaml --audit audit.db --approvals approvals.db
+    python -m marshal_ai.cli scan .                           # security check of an agent project
 
 `health`, `inventory` and `replay` read a JSONLAuditSink file or a SQLiteAuditSink
 database (`.db`/`.sqlite`). `redteam` exits non-zero when any scenario
@@ -53,18 +54,8 @@ import time
 from dataclasses import replace
 from datetime import datetime, timezone
 
+from marshal_ai._terminal import _terminal_safe
 from marshal_ai.audit import AuditableEvent, JSONLAuditSink, is_denied
-
-
-# Audit entries carry attacker-influenced text (queries, tool names,
-# reasons echoing model output). Printed raw, an ESC sequence could
-# rewrite the terminal, forge earlier lines, or plant an OSC 8 hyperlink;
-# bidi and tag characters can make a line read differently than it is.
-_UNSAFE_FOR_TERMINAL = re.compile("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]")
-
-
-def _terminal_safe(text: str) -> str:
-    return _UNSAFE_FOR_TERMINAL.sub(lambda m: f"\\x{{{ord(m.group()):x}}}", text)
 
 
 def _summarize(entry: AuditableEvent) -> str:
@@ -485,6 +476,19 @@ def cmd_serve_token(args: argparse.Namespace) -> None:
     print(f"token_sha256 (put in the service config): {digest}")
 
 
+def cmd_scan(args: argparse.Namespace) -> None:
+    from marshal_ai.scan import render_scan_markdown, scan_project
+
+    try:
+        report = scan_project(args.path, user_config=args.user_config)
+    except OSError as exc:
+        print(_terminal_safe(str(exc)), file=sys.stderr)
+        raise SystemExit(2)
+    print(json.dumps(report.to_dict(), indent=2) + "\n" if args.json else render_scan_markdown(report), end="")
+    if args.fail_on and report.failed(args.fail_on):
+        raise SystemExit(1)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="marshal_ai", description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -616,6 +620,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     t_parser = subparsers.add_parser("serve-token", help="Mint a client token for `serve`")
     t_parser.set_defaults(func=cmd_serve_token)
+
+    sc_parser = subparsers.add_parser("scan", help="Check an AI-agent project for security problems, in plain language")
+    sc_parser.add_argument("path", nargs="?", default=".", help="Project folder or file (default: here)")
+    sc_parser.add_argument("--user-config", action="store_true",
+                          help="Also read your own AI tool settings in your home folder")
+    sc_parser.add_argument("--json", action="store_true", help="Machine-readable output")
+    sc_parser.add_argument("--fail-on", choices=["critical", "high", "medium", "low"],
+                          help="Exit 1 if anything this serious is found (for CI)")
+    sc_parser.set_defaults(func=cmd_scan)
 
     return parser
 

@@ -87,10 +87,18 @@ DEFAULT_DETECTORS: list[Detector] = [
         r"\b(?:4\d{3}|5[1-5]\d{2}|3[47]\d{2}|6011)[- ]?\d{4}[- ]?\d{4}[- ]?\d{1,4}\b",
     ),
     _detector("AWS_ACCESS_KEY_ID", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    # OpenAI, Anthropic, Slack, GitHub and Google keys. Bodies that may hold
+    # "_" or "-" have their own end rule (a minimum length, or "no more key
+    # characters follow"): a trailing \b would miss a key ending in "-".
+    # New GitHub `ghs_` tokens are long and contain a JWT, hence the dots.
     _detector(
         "GENERIC_API_KEY",
-        r"\b(?:sk-ant-[A-Za-z0-9\-_]{20,}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{36}|"
-        r"gho_[A-Za-z0-9]{36}|xox[baprs]-[A-Za-z0-9-]{10,})\b",
+        r"\b(?:(?:sk-ant-[A-Za-z0-9\-_]{20,}|sk-[A-Za-z0-9]{20,}|gh[pour]_[A-Za-z0-9]{36}|"
+        r"xox[baprs]-[A-Za-z0-9-]{10,})\b|"
+        r"sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}+|"
+        r"ghs_[A-Za-z0-9._-]{36,}+|"
+        r"github_pat_[A-Za-z0-9_]{36,}+|"
+        r"AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-]))",
     ),
     _detector("JWT", r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"),
     _detector("PRIVATE_KEY_BLOCK", r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),

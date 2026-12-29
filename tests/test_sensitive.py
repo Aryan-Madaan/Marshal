@@ -261,3 +261,46 @@ def test_unicode_tag_smuggling_is_detected_and_blocks_by_default():
 
 def test_canonicalize_keeps_ordinary_text_unchanged():
     assert canonicalize("plain ASCII text 123") == "plain ASCII text 123"
+
+
+# Built by concatenation so secret scanners don't flag this file.
+_BODY = "Ab3_dE-6gH9jK2mN5pQ8sT1vW4yZ7" * 3
+_ALNUM = "Ab3dEf6gH9jK2mN5pQ8sT1vW4yZ7aBcD0eFg"  # 36
+
+
+@pytest.mark.parametrize("key", [
+    "sk-" + "proj-" + _BODY,
+    "sk-" + "svcacct-" + _BODY,
+    "sk-" + "admin-" + _BODY,
+    "AIza" + _BODY[:34] + "-",
+    "github" + "_pat_" + _ALNUM[:22] + "_" + _ALNUM + _ALNUM[:23],
+    "gh" + "s_" + _ALNUM,
+    "gh" + "s_" + "12345_eyJhbGci.eyJpc3Mi." + _BODY,
+    "gh" + "u_" + _ALNUM,
+    "gh" + "r_" + _ALNUM,
+])
+def test_current_key_formats_are_detected(key):
+    scanner = SensitiveDataScanner()
+    assert scanner.scan(f'key="{key}"') == [Finding("GENERIC_API_KEY", 1)]
+    assert key not in scanner.redact(f"use {key} now")[0]
+
+
+@pytest.mark.parametrize("text", [
+    "sk-" + "proj-too-short",
+    "task-" + "admin-" + _BODY,  # "sk-" inside a word
+    "AIza" + _ALNUM[:34],  # one short
+    "AIza" + _ALNUM[:36],  # one long
+    "github" + "_pat_" + _ALNUM[:20],
+    "gh" + "u_" + _ALNUM[:35],
+    "gh" + "x_" + _ALNUM,
+])
+def test_near_misses_are_not_keys(text):
+    assert SensitiveDataScanner().scan(text) == []
+
+
+@pytest.mark.parametrize("unit", ["sk-proj-", "sk-ant-", "AIza", "ghs_.", "github_pat_", "-sk-admin-x "])
+def test_key_patterns_are_linear_time_on_repeated_prefixes(unit):
+    detector = next(d for d in DEFAULT_DETECTORS if d.name == "GENERIC_API_KEY")
+    start = time.perf_counter()
+    detector.pattern.findall(unit * (200_000 // len(unit)))
+    assert time.perf_counter() - start < 0.5
