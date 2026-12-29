@@ -44,6 +44,7 @@ import threading
 import time
 import uuid
 from abc import ABC, abstractmethod
+from collections import Counter, deque
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
@@ -107,29 +108,37 @@ class InMemoryState(StateStore):
 
     def __init__(self, clock: Optional[Callable[[], float]] = None) -> None:
         self._clock = clock if clock is not None else time.monotonic
-        self._events: dict[str, list[tuple[float, str]]] = {}
+        self._events: dict[str, tuple[deque[tuple[float, str]], Counter[str]]] = {}
         self._totals: dict[str, float] = {}
         self._sets: dict[str, frozenset[str]] = {}
         self._lock = threading.Lock()
 
-    def _recent(self, key: str, window_seconds: float) -> list[tuple[float, str]]:
+    def _recent(self, key: str, window_seconds: float) -> tuple[deque[tuple[float, str]], Counter[str]]:
+        """The key's events, oldest first, and how many there are per value.
+        Only what expired is touched, so a call costs the same however many
+        events the window holds."""
+        events, counts = self._events.get(key) or (deque(), Counter())
         cutoff = self._clock() - window_seconds
-        recent = [e for e in self._events.get(key, ()) if e[0] >= cutoff]
-        if recent:
-            self._events[key] = recent
-        else:
+        while events and events[0][0] < cutoff:
+            value = events.popleft()[1]
+            counts[value] -= 1
+            if not counts[value]:
+                del counts[value]
+        if not events:
             self._events.pop(key, None)
-        return recent
+        return events, counts
 
     def hit(self, key: str, window_seconds: float, value: str = "") -> int:
         with self._lock:
-            recent = [*self._recent(key, window_seconds), (self._clock(), value)]
-            self._events[key] = recent
-            return sum(1 for _, v in recent if v == value)
+            events, counts = self._recent(key, window_seconds)
+            events.append((self._clock(), value))
+            counts[value] += 1
+            self._events[key] = events, counts
+            return counts[value]
 
     def count(self, key: str, window_seconds: float) -> int:
         with self._lock:
-            return len(self._recent(key, window_seconds))
+            return len(self._recent(key, window_seconds)[0])
 
     def add(self, key: str, amount: float) -> float:
         with self._lock:

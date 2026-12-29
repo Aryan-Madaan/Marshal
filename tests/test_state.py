@@ -520,3 +520,19 @@ def test_a_bad_database_path_fails_at_once_instead_of_waiting_for_a_lock(tmp_pat
     with pytest.raises(sqlite3.OperationalError):
         enable_wal(conn)
     assert time.monotonic() - start < 2
+
+
+def test_in_memory_window_matches_a_plain_recount_as_events_expire():
+    import random
+
+    rng, now = random.Random(7), [0.0]
+    state, log = InMemoryState(clock=lambda: now[0]), []
+    for _ in range(2000):
+        now[0] += rng.choice([0, 0.1, 1, 5])
+        value = rng.choice("abc")
+        log.append((now[0], value))
+        live = [v for at, v in log if at >= now[0] - 30]
+        assert state.hit("k", 30, value) == live.count(value)
+        assert state.count("k", 30) == len(live)
+    now[0] += 31
+    assert state.count("k", 30) == 0 and not state._events
