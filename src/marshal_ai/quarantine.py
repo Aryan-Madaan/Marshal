@@ -219,7 +219,7 @@ def _agents(principal: Principal) -> list[str]:
     """Every id a call answers to: the actor and whoever it acts for, each
     also by the agent's name when the id is `<agent>/<conversation>`."""
     ids = [principal.id, *principal.delegation_chain]
-    return [*ids, *(i.split("/", 1)[0] for i in ids if "/" in i)]
+    return [*ids, *(i.split("/", 1)[0] for i in ids if "/" in i and "://" not in i)]
 
 
 def _stopped(quarantine: Quarantine, principal: Principal) -> Optional[QuarantineRecord]:

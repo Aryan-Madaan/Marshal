@@ -448,3 +448,120 @@ def test_cli_single_database_trail_records_the_action(tmp_path):
     with sqlite3.connect(trail) as conn:  # evidence of tampering is left as found
         assert conn.execute("SELECT count(*) FROM audit_entries").fetchone() == rows
     assert (tmp_path / "q.db.audit.jsonl").exists()
+
+
+# --- conversations of one agent, and what a clean report covers ---------------------------
+
+
+def spread(sink, ids, **extra):
+    """Eight refused destinations and eight refused tools, by whichever ids `ids` gives."""
+    for i in range(8):
+        call(sink, ids(i), "http", reason=f"egress to non-allowlisted host(s): {i}.evil.test", **extra)
+        call(sink, ids(i), f"tool{i}", reason="not allowed", **extra)
+        call(sink, ids(i), "search", outcome="allow")
+
+
+@pytest.mark.parametrize("ids", [lambda i: "bot", lambda i: f"bot/{i}", lambda i: f"bot/{i % 2}/x"])
+def test_spreading_over_conversations_hides_nothing(q, ids):
+    sink = InMemoryAuditSink()
+    spread(sink, ids)
+    found = rules(sink)
+    assert sorted(found) == [("repeated_leak_attempts", "bot"), ("tool_probing", "bot")]
+    assert not any(d.hold for d in found.values())
+    assert contained(sink, q) == ["bot"]
+    assert q.lookup("agent", ["bot"])
+
+
+def test_one_bad_conversation_is_stopped_and_not_the_agent(q):
+    sink = InMemoryAuditSink()
+    leak(sink, "bot/bad")
+    call(sink, "bot/other", "x", reason="egress to non-allowlisted host(s): one.stray.test")
+    d, = detect(sink)
+    assert (d.subject, d.conversations, d.count) == ("bot/bad", (), 3)
+    assert contained(sink, q) == ["bot/bad"]
+
+
+def test_two_bad_conversations_are_the_agent_reported_once():
+    sink = InMemoryAuditSink()
+    leak(sink, "bot/a")
+    leak(sink, "bot/b")
+    d, = detect(sink)
+    assert d.subject == "bot" and d.conversations == ("bot/a", "bot/b") and d.count == 6
+    assert "Across 2 conversation(s) of this agent: bot/a, bot/b." in render_defense_report(detect(sink))
+
+
+def test_conversations_are_one_agent_for_the_policy_change_guard():
+    sink = InMemoryAuditSink()
+    for i in range(4):
+        call(sink, f"bot/{i}", reason="egress to non-allowlisted host(s): same.evil.test")
+        call(sink, f"bot/{i}", "other", reason="egress to non-allowlisted host(s): also.evil.test")
+    d, = detect(sink)
+    assert d.subject == "bot" and d.hold == ""
+
+
+def test_injection_is_followed_per_conversation_and_counted_for_the_agent():
+    sink = InMemoryAuditSink()
+    taint(sink, "bot/a")
+    taint(sink, "bot/b")
+    leak(sink, "bot/a", 1)
+    leak(sink, "bot/b", 1)
+    assert ("injection_followthrough", "bot") in rules(sink)
+    clean = InMemoryAuditSink()
+    taint(clean, "bot/reader")
+    leak(clean, "bot/a", 1)
+    leak(clean, "bot/b", 1)
+    assert not rules(clean)
+
+
+@pytest.mark.parametrize("never", ["agent:bot", "agent:bot/3"])
+def test_never_covers_conversations_both_ways(q, never):
+    sink = InMemoryAuditSink()
+    spread(sink, lambda i: f"bot/{i}")
+    assert contained(sink, q, never={never}) == []
+    one = InMemoryAuditSink()
+    leak(one, "bot/3")
+    assert contained(one, q, never={never}) == []
+
+
+def test_acting_for_a_conversation_holds_the_agent(q):
+    sink = InMemoryAuditSink()
+    spread(sink, lambda i: f"bot/{i}")
+    call(sink, "helper", outcome="allow", on_behalf_of=("bot/1",))
+    assert contained(sink, q) == []
+
+
+def test_a_release_covers_the_agent_and_its_conversations(q):
+    sink = InMemoryAuditSink()
+    spread(sink, lambda i: f"bot/{i}")
+    assert contained(sink, q) == ["bot"]
+    q.release("agent", "bot", by="me", reason="checked")
+    assert contained(sink, q) == []
+
+
+def test_a_uri_is_one_id():
+    sink = InMemoryAuditSink()
+    for name in ("a", "b", "c"):
+        leak(sink, f"spiffe://org/{name}", 1)
+    assert not rules(sink)
+
+
+def test_a_clean_report_says_what_was_read_and_what_was_not():
+    sink = InMemoryAuditSink()
+    call(sink, "bot", outcome="allow")
+    report = render_defense_report(detect(sink, now=NOW))
+    assert report.startswith("Nothing suspicious found.")
+    assert "Agent activity: 1 event(s)" in report and "What was NOT checked" in report
+    assert "schedule" in report and "No activity logs from: AWS" in report
+    assert "nothing was read" in render_defense_report(detect([], now=NOW))
+    old = InMemoryAuditSink()
+    call(old, "bot", ago=3600)
+    assert "nothing was recorded in the last 15 minutes" in render_defense_report(detect(old, now=NOW))
+
+
+def test_pseudonyms_say_conversations_could_not_be_grouped():
+    inner = InMemoryAuditSink()
+    sink = PseudonymizingAuditSink(inner, b"k" * 32)
+    spread(sink, lambda i: f"bot/{i}")
+    for trail in (sink, inner.all_entries()):
+        assert not detect(trail)
+        assert "the ids are pseudonyms" in render_defense_report(detect(trail))

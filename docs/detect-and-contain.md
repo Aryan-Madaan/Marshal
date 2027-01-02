@@ -103,6 +103,21 @@ export, so please report a log it doesn't recognise.
 
 Run `python examples/watch_cloud_logs_example.py`.
 
+## One agent, many conversations
+
+Use ids of the form `agent/conversation`, such as `support/chat-17`. Marshal
+judges all of an agent's conversations together, so spreading an attack over
+many of them hides nothing. It stops the agent when the evidence spans
+conversations, and only the conversation when it doesn't.
+
+The cost: someone who opens several conversations and provokes refusals in
+each can get the whole agent stopped, if you turned stopping on. Put an agent
+you can't do without under `--never`. Pseudonymized ids can't be grouped, and
+the report says so.
+
+Every report lists what it read and what it did not check. "Nothing
+suspicious found" covers only what was read.
+
 ## What keeps it from causing an outage
 
 Whoever can make an agent look hostile could get it stopped. So:

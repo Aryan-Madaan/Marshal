@@ -567,3 +567,10 @@ def test_cli_exit_2_when_logs_cannot_all_be_read(tmp_path, capsys):
     clean = tmp_path / "clean.json"
     clean.write_text('{"Records": []}')
     assert run(clean) == 0
+
+
+def test_a_log_with_nothing_for_a_rule_was_still_read(tmp_path):
+    path = tmp_path / "quiet.json"
+    path.write_text(json.dumps([ct("DescribeInstances", "ec2")]))
+    report = render_defense_report(detect({"aws": read_logs(path).events}))
+    assert "AWS: 1 log record(s)" in report and "No activity logs from: Azure" in report

@@ -395,15 +395,69 @@ def test_slow_client_is_cut_off_by_a_total_deadline(tmp_path, monkeypatch):
         assert closed and time.monotonic() - started < 3
 
 
-def test_connections_are_bounded(tmp_path, monkeypatch):
+def closed_by_server(conn, within):
+    conn.settimeout(within)
+    try:
+        return conn.recv(1) == b""
+    except ConnectionError:
+        return True
+    except TimeoutError:
+        return False
+
+
+@contextlib.contextmanager
+def idle_sockets(port, count):
+    held = [socket.create_connection(("127.0.0.1", port), timeout=5) for _ in range(count)]
+    try:
+        yield held
+    finally:
+        for conn in held:
+            conn.close()
+
+
+def test_idle_connections_without_a_token_shut_nobody_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(service_module, "HEADER_TIMEOUT_SECONDS", 30.0)  # the budget alone has to do it
+    service, _, _ = make(tmp_path)
+    with running(service) as port, idle_sockets(port, 200) as held:
+        for _ in range(5):
+            assert send(port, "GET", "/healthz", token=None)[0] == 200
+            assert authorize(port, call())[1]["decision"] == "allow"
+        # The oldest made way; no more than one address's share is still open.
+        assert closed_by_server(held[0], 2) and not closed_by_server(held[-1], 0.2)
+
+
+def test_the_whole_budget_closes_the_oldest_first(tmp_path, monkeypatch):
+    monkeypatch.setattr(service_module, "MAX_PENDING", 2)
+    monkeypatch.setattr(service_module, "HEADER_TIMEOUT_SECONDS", 30.0)
+    service, _, _ = make(tmp_path)
+    with running(service) as port, idle_sockets(port, 3) as held:
+        assert closed_by_server(held[0], 2) and not closed_by_server(held[2], 0.2)
+
+
+def test_headers_have_a_short_deadline_and_an_authenticated_body_does_not(tmp_path, monkeypatch):
+    monkeypatch.setattr(service_module, "HEADER_TIMEOUT_SECONDS", 0.3)
+    service, _, _ = make(tmp_path)
+    with running(service) as port:
+        with idle_sockets(port, 1) as (idle,):
+            assert closed_by_server(idle, 3)
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+            conn.sendall(request_bytes(GOOD)[: -len(GOOD)])
+            time.sleep(0.8)
+            conn.sendall(GOOD)
+            assert status_of(conn.recv(65536)) == 200
+
+
+def test_authenticated_requests_are_bounded_and_health_is_not_one(tmp_path, monkeypatch):
     monkeypatch.setattr(service_module, "MAX_CONNECTIONS", 1)
     service, _, _ = make(tmp_path)
     with running(service) as port:
-        with socket.create_connection(("127.0.0.1", port), timeout=5):
-            time.sleep(0.1)
-            assert status_of(raw(port, b"")) == 503
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as busy:
+            busy.sendall(request_bytes(GOOD)[: -len(GOOD)])  # holds the one slot, body still to come
+            time.sleep(0.2)
+            assert authorize(port, call())[0] == 503
+            assert send(port, "GET", "/healthz")[0] == 200
         time.sleep(0.2)
-        assert send(port, "GET", "/healthz")[0] == 200
+        assert authorize(port, call())[0] == 200
 
 
 # ---- errors leak nothing ---------------------------------------------------

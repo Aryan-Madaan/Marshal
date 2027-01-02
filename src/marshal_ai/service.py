@@ -54,6 +54,11 @@ these in mind:
   `context`.
 - The audit trail names the principal, not the client that asserted it.
 - It speaks plain HTTP. Beyond loopback, put a TLS proxy in front.
+
+**Idle connections.** A connection counts as unauthenticated until its headers show a known token. Those have
+their own small budget and a short deadline, and when the budget is full the oldest one is closed to let the new
+one in, so holding sockets open keeps neither authenticated clients nor /healthz out. A flood of new connections
+faster than a client can send its headers still can: a client refused or cut off must treat that as a refusal.
 """
 
 from __future__ import annotations
@@ -99,7 +104,12 @@ _log = logging.getLogger("marshal_ai")
 
 MAX_BODY_BYTES = 256 * 1024
 MAX_DEPTH = 32
-MAX_CONNECTIONS = 64
+MAX_CONNECTIONS = 64  # authenticated requests in progress
+# Connections that have not shown a token. A full budget closes the oldest, never refuses the newest. The
+# per-address share is what one machine can hold; behind a proxy every caller has the proxy's address.
+MAX_PENDING = 128
+MAX_PENDING_PER_ADDRESS = 64
+HEADER_TIMEOUT_SECONDS = 2.0
 # The whole time a client has to send its request, not the gap between bytes:
 # a per-read timeout alone lets one byte at a time hold a slot forever.
 REQUEST_TIMEOUT_SECONDS = 10.0
@@ -505,35 +515,71 @@ class DecisionService:
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = False  # server_close() waits for requests in flight
-    request_queue_size = MAX_CONNECTIONS
+    request_queue_size = MAX_PENDING
 
     def __init__(self, service: DecisionService, family: int, address: tuple[str, int]) -> None:
         self.service = service
         self.address_family = family
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        # A backstop on threads: closed connections take a moment to let go of theirs.
+        self._thread_budget = threading.BoundedSemaphore(MAX_CONNECTIONS + MAX_PENDING + 16)
+        self._pending: dict[Any, str] = {}  # unauthenticated socket -> address, oldest first
+        self._authenticated: set[Any] = set()
+        self._lock = threading.Lock()
         super().__init__(address, _Handler)
 
     def server_bind(self) -> None:
         TCPServer.server_bind(self)  # skips HTTPServer's reverse DNS lookup
 
     def process_request(self, request: Any, client_address: Any) -> None:
-        if not self._slots.acquire(blocking=False):
-            with contextlib.suppress(OSError):
-                request.settimeout(1)
-                request.sendall(b"HTTP/1.0 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        if not self._thread_budget.acquire(timeout=1):
             self.shutdown_request(request)
             return
+        self._admit_pending(request, client_address[0])
         try:
             super().process_request(request, client_address)
         except BaseException:
-            self._slots.release()
+            self._release(request)
             raise
+
+    def _admit_pending(self, request: Any, address: str) -> None:
+        with self._lock:
+            same = [other for other, where in self._pending.items() if where == address]
+            oldest = None
+            if len(same) >= MAX_PENDING_PER_ADDRESS:
+                oldest = same[0]
+            elif len(self._pending) >= MAX_PENDING:
+                oldest = next(iter(self._pending))
+            if oldest is not None:
+                del self._pending[oldest]
+            self._pending[request] = address
+        if oldest is not None:
+            with contextlib.suppress(OSError):
+                oldest.shutdown(socket.SHUT_RDWR)  # wakes its thread, which then finishes
+
+    def authenticate(self, request: Any) -> bool:
+        """Move a connection out of the unauthenticated budget. False when every slot is busy."""
+        if not self._slots.acquire(blocking=False):
+            return False
+        with self._lock:
+            self._pending.pop(request, None)
+            self._authenticated.add(request)
+        return True
+
+    def _release(self, request: Any) -> None:
+        with self._lock:
+            self._pending.pop(request, None)
+            held = request in self._authenticated
+            self._authenticated.discard(request)
+        if held:
+            self._slots.release()
+        self._thread_budget.release()
 
     def process_request_thread(self, request: Any, client_address: Any) -> None:
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self._slots.release()
+            self._release(request)
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         # The default prints a traceback, which can quote request data.
@@ -551,7 +597,11 @@ class _Handler(BaseHTTPRequestHandler):
     def setup(self) -> None:
         self.timeout = REQUEST_TIMEOUT_SECONDS
         super().setup()
-        self._deadline = threading.Timer(REQUEST_TIMEOUT_SECONDS, self._hang_up)
+        self._started = time.monotonic()
+        self._arm(min(HEADER_TIMEOUT_SECONDS, REQUEST_TIMEOUT_SECONDS))
+
+    def _arm(self, seconds: float) -> None:
+        self._deadline = threading.Timer(max(seconds, 0.0), self._hang_up)
         self._deadline.daemon = True
         self._deadline.start()
 
@@ -609,7 +659,13 @@ class _Handler(BaseHTTPRequestHandler):
             # Two of either and a proxy in front might believe the other one.
             if any(len(self.headers.get_all(n) or []) > 1 for n in ("Authorization", "Origin")):
                 raise _Refused(400, "repeated header")
-            self.server.service._admit(self.command, self.path, headers)
+            client = self.server.service._admit(self.command, self.path, headers)
+            if client is not None:
+                if not self.server.authenticate(self.connection):
+                    raise _Refused(503, "too many requests in progress")
+                # The token is good: the body gets what is left of the whole deadline.
+                self._deadline.cancel()
+                self._arm(REQUEST_TIMEOUT_SECONDS - (time.monotonic() - self._started))
             body = self._read_body() if self.command == "POST" else b""
         except _Refused as refused:
             self._reply(refused.status, {"error": refused.error})

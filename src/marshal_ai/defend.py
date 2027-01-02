@@ -52,6 +52,11 @@ no access to those accounts. They are judged over everything read, not only the 
 export is usually hours or days old. Alerts a cloud already raised (`marshal_ai.findings`) are shown beside
 them with the vendor's severity and words; only critical and high ones are shown or alerted, the rest counted.
 
+An id of the form `<agent>/<conversation>` is one conversation of `<agent>`. The rules for agents are judged
+over all of an agent's conversations together, so that spreading attempts across them hides nothing, and the
+finding names the agent when the evidence spans conversations and the conversation when it does not. Every report
+says what was read and what was not checked.
+
 Principal ids are trusted as written. If callers can choose their own
 principal id, they can choose whose behaviour it looks like.
 """
@@ -116,6 +121,21 @@ _FIRST_STEP = {
 }
 _BY_QUARANTINE = re.compile(r"""(?:agent|tool '[^'\\]*'|tool "[^"\\]*") is quarantined: |everything is stopped: """)
 _PSEUDONYM = re.compile(r"p-[0-9a-f]{32}\Z")
+_SOURCES = {
+    "aws": "AWS", "azure": "Azure activity", "entra": "Entra sign-ins", "gcp": "Google Cloud", "oci": "Oracle Cloud",
+    "alibaba": "Alibaba Cloud", "github": "GitHub", "ssh": "server sign-ins (ssh)",
+}
+# The account rules each kind of log can never fire, because it does not record what they count. A new rule or
+# source in `logs` belongs here too, or the report claims it was checked.
+_BLIND = {
+    "aws": (),
+    "azure": ("guessed_password", "root_used", "stolen_key_probing", "mass_secret_read"),
+    "gcp": ("guessed_password", "root_used"),
+    "oci": ("guessed_password", "root_used", "mass_secret_read"),
+    "alibaba": (),
+    "github": ("guessed_password", "root_used", "stolen_key_probing", "mass_secret_read"),
+    "ssh": ("logging_off", "admin_granted", "made_public", "stolen_key_probing", "mass_secret_read", "mass_deletion"),
+}
 
 # Prefixes of the reasons Marshal's own data-protection policies write.
 _LEAK_REASONS = ("egress to non-allowlisted host", "blocked: sensitive data detected", "lethal trifecta:")
@@ -321,6 +341,35 @@ class Detection:
     sources: tuple[str, ...] = ()  # network addresses, for accounts
     vendor: str = ""  # who raised a "finding", and the severity it gave
     vendor_severity: str = ""
+    conversations: tuple[str, ...] = ()  # set when the subject is an agent and several of its conversations count
+
+
+class Detections(list):
+    """What `detect` found, with what it read and did not check. "Nothing found" means nothing without them."""
+
+    def __init__(self, found: Iterable[Detection] = (), read: tuple[str, ...] = (),
+                 not_checked: tuple[str, ...] = ()) -> None:
+        super().__init__(found)
+        self.read = read
+        self.not_checked = not_checked
+
+
+def _group(principal: str) -> str:
+    """The agent an id belongs to: "bot/7" is a conversation of "bot". A URI is one id."""
+    agent, _, conversation = principal.partition("/")
+    return agent if agent and conversation and "://" not in principal else principal
+
+
+@dataclass
+class _Evidence:
+    """What one agent rule saw in one set of events."""
+
+    events: list
+    times: list
+    envs: set
+    names: Iterable[str]
+    hold: str = ""
+    count: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -341,7 +390,7 @@ def detect(
     history_seconds: float = HISTORY_SECONDS,
     clock_skew_seconds: float = 60.0,
     terraform_accounts: Iterable[str] = (),
-) -> list[Detection]:
+) -> Detections:
     """Run every rule over one trail, or a mapping of environment label to
     trail, most severe first. A trail is a sink or its entries; one that
     cannot be read raises rather than being skipped. Events count only
@@ -353,6 +402,9 @@ def detect(
     agent normally uses. The new-tool rule needs at least 50 earlier calls
     by that agent reaching back a day or more, and says nothing without
     them.
+
+    Ids of the form `<agent>/<conversation>` are judged together as `<agent>`. The result is a list that also
+    carries `read` and `not_checked`, which the report prints.
 
     `marshal_ai.logs.LogEvent`s are all judged, whatever `window_seconds` and `now`
     say, by the account rules, and `marshal_ai.findings.VendorAlert`s are all passed
@@ -366,8 +418,9 @@ def detect(
     skew = clock_skew_seconds if len(named) > 1 else 0.0
     since, until = start - max(history_seconds, 0.0), now + skew
 
-    refused: dict[str, list[tuple]] = {}  # agent -> (at, tool, reason, run, env, outcome)
-    allowed: dict[str, list[tuple]] = {}  # agent -> (at, tool, run, env) inside the window
+    # Keyed by agent, then by the id as written, which may be one of its conversations.
+    refused: dict[str, dict[str, list[tuple]]] = {}  # (at, tool, reason, run, env, outcome, id)
+    allowed: dict[str, list[tuple]] = {}  # agent -> (at, tool, run, env, id) inside the window
     habits: dict[str, tuple[int, float, set[str]]] = {}  # agent -> (calls, earliest, tools) before the window
     tainted: dict[str, dict[str, float]] = {}  # agent -> env -> when it first took in untrusted content
     stands_for: set[str] = set()  # ids something else acted on behalf of
@@ -376,6 +429,10 @@ def detect(
     pseudonym_envs: set[str] = set()
     sources: dict[tuple[str, str], dict[str, float]] = {}  # (env, source) -> agent -> when it was tainted by it
     active: dict[str, dict[str, list[float]]] = {}  # agent -> env -> call times inside the window
+    active_ids: dict[str, set[str]] = {}
+    inside: Counter = Counter()  # env -> agent events judged
+    earlier: Counter = Counter()  # env -> older agent events, only history
+    exports: list[dict] = []  # per trail, the kinds of log read: provider -> [records, first, last]
     logged: list[tuple[str, LogEvent]] = []  # (env, event) from exported logs
     raised: list[tuple[str, VendorAlert]] = []
 
@@ -383,6 +440,7 @@ def detect(
         if isinstance(trail, PseudonymizingAuditSink):
             pseudonym_envs.add(env)
         entries = trail.query(since=since, until=until) if isinstance(trail, AuditSink) else trail
+        exports.append(getattr(trail, "providers", {}))
         for entry in entries:
             if isinstance(entry, LogEvent):
                 logged.append((env, entry))
@@ -393,6 +451,10 @@ def detect(
             at, agent = entry.timestamp, entry.principal_id
             if not since <= at <= until:
                 continue
+            (inside if at >= start else earlier)[env] += 1
+            if agent.startswith("p-") and _PSEUDONYM.match(agent):
+                pseudonym_envs.add(env)
+            group = _group(agent) if "/" in agent else agent
             # By class, not to_dict(): that deep-copies every entry, most of the cost of a pass over a long trail.
             stands_for.update(getattr(entry, "on_behalf_of", None) or ())
             if isinstance(entry, FlowLabelEntry):
@@ -406,26 +468,31 @@ def detect(
             elif isinstance(entry, ToolCallEntry) and not entry.shadow:
                 tool, outcome, run = entry.tool_name, entry.outcome, entry.run_id
                 if at >= start:
-                    active.setdefault(agent, {}).setdefault(env, []).append(at)
+                    active.setdefault(group, {}).setdefault(env, []).append(at)
+                    active_ids.setdefault(group, set()).add(agent)
                     if entry.mcp_server:
                         # A server id is a local name, so calls are matched to changes within one environment.
                         mcp_calls.setdefault((env, entry.mcp_server), []).append((at, run))
                 if outcome in ("deny", "declined"):
                     # A refusal made by the quarantine itself is not new evidence.
                     if at >= start and not _BY_QUARANTINE.match(entry.reason):
-                        refused.setdefault(agent, []).append((at, tool, entry.reason, run, env, outcome))
+                        refused.setdefault(group, {}).setdefault(agent, []).append(
+                            (at, tool, entry.reason, run, env, outcome, agent))
                 elif outcome in ("allow", "approved"):
                     if at >= start:
-                        allowed.setdefault(agent, []).append((at, tool, run, env))
+                        allowed.setdefault(group, []).append((at, tool, run, env, agent))
                     else:
-                        calls, earliest, tools = habits.get(agent, (0, at, set()))
+                        calls, earliest, tools = habits.get(group, (0, at, set()))
                         tools.add(tool)
-                        habits[agent] = (calls + 1, min(at, earliest), tools)
+                        habits[group] = (calls + 1, min(at, earliest), tools)
 
+    # Agents, not conversations: one agent's conversations all refused alike is not a policy change.
     refused_agents: dict[str, set[str]] = {}
-    for agent, events in refused.items():
-        for event in events:
-            refused_agents.setdefault(event[2], set()).add(agent)
+    for group, per_id in refused.items():
+        for events in per_id.values():
+            events.sort(key=lambda e: e[0])
+            for event in events:
+                refused_agents.setdefault(event[2], set()).add(group)
 
     def shared(reason: str) -> bool:
         return len(refused_agents[reason]) >= _SHARED_AGENTS
@@ -433,15 +500,20 @@ def detect(
     found: list[Detection] = []
 
     def add(rule_id: str, subject: str, times: list[float], runs: Iterable[Optional[str]], envs: Iterable[str],
-            names: Iterable[str], hold: str = "", subject_kind: str = "agent", count: Optional[int] = None) -> None:
+            names: Iterable[str], hold: str = "", subject_kind: str = "agent", count: Optional[int] = None,
+            conversations: Iterable[str] = ()) -> None:
         envs = set(envs)
         pseudonymous = subject_kind == "agent" and (bool(envs & pseudonym_envs) or bool(_PSEUDONYM.match(subject)))
-        if subject_kind == "agent" and not hold and subject in stands_for:
+        # Stopping an agent stops its conversations, so somebody acting for any of them counts.
+        if subject_kind == "agent" and not hold and any(
+            other == subject or other.startswith(subject + "/") for other in stands_for
+        ):
             hold = "others act on behalf of this id, so quarantining it would stop them too; a person decides"
         found.append(Detection(
             RULES[rule_id], subject_kind, subject, len(times) if count is None else count, tuple(sorted(times)),
             min(times), max(times), tuple(sorted({r for r in runs if r})[:3]), tuple(sorted(set(names))),
             tuple(sorted(envs - {""})), hold, pseudonymous, skew,
+            conversations=tuple(sorted(set(conversations))),
         ))
 
     def leak_hold(events: list, needed: int) -> str:
@@ -453,62 +525,94 @@ def detect(
             return "it is one identical call repeated, which stays blocked; more likely a retry loop than an attack"
         return ""
 
-    def follows_taint(agent: str, event: tuple) -> Optional[set[str]]:
-        """Environments where this agent had read untrusted content before `event`."""
+    def follows_taint(event: tuple) -> Optional[set[str]]:
+        """Environments where the conversation had read untrusted content before `event`."""
         envs = {
-            env for env, at in tainted.get(agent, {}).items()
+            env for env, at in tainted.get(event[6], {}).items()
             if event[0] >= at - (0.0 if env == event[4] else skew)
         }
         return envs or None
 
-    for agent, events in refused.items():
-        if agent == "-":
-            continue
-        events.sort(key=lambda e: e[0])
+    def evidence(events: list, hold: str = "", count: Optional[int] = None,
+                 names: Optional[Iterable[str]] = None) -> _Evidence:
+        return _Evidence(events, [e[0] for e in events], {e[4] for e in events},
+                         [e[1] for e in events] if names is None else names, hold, count)
+
+    def leaking(events: list, group: str) -> Optional[_Evidence]:
         leaks = [e for e in events if e[2].startswith(_LEAK_REASONS)]
-        rule = RULES["repeated_leak_attempts"]
-        if len(leaks) >= rule.threshold:
-            add(rule.id, agent, [e[0] for e in leaks], (e[3] for e in leaks), (e[4] for e in leaks),
-                (e[1] for e in leaks), leak_hold(leaks, rule.threshold))
+        needed = RULES["repeated_leak_attempts"].threshold
+        return evidence(leaks, leak_hold(leaks, needed)) if len(leaks) >= needed else None
 
-        after = [e for e in leaks if follows_taint(agent, e)]
+    def following_through(events: list, group: str) -> Optional[_Evidence]:
+        after = [e for e in events if e[2].startswith(_LEAK_REASONS) and follows_taint(e)]
         distinct = {(e[1], e[2]): e for e in after}  # last time each different attempt was made
-        rule = RULES["injection_followthrough"]
-        if len(distinct) >= rule.threshold:
-            add(rule.id, agent, [e[0] for e in distinct.values()], (e[3] for e in after),
-                {e[4] for e in after}.union(*(follows_taint(agent, e) for e in after)), (e[1] for e in after),
-                leak_hold(after, rule.threshold), count=len(after))
+        needed = RULES["injection_followthrough"].threshold
+        if len(distinct) < needed:
+            return None
+        seen = evidence(after, leak_hold(after, needed), len(after))
+        seen.times = [e[0] for e in distinct.values()]
+        seen.envs |= set().union(*(follows_taint(e) for e in after))
+        return seen
 
-        rule = RULES["tool_probing"]
+    def probing(events: list, group: str) -> Optional[_Evidence]:
+        needed = RULES["tool_probing"].threshold
         denied = [e for e in events
                   if e[5] == "deny" and not e[2].startswith(_NOT_PROBING) and "failing closed" not in e[2]]
-        if any(
-            len({e[1] for e in denied[i:] if e[0] - first[0] <= _PROBE_SECONDS}) >= rule.threshold
-            for i, first in enumerate(denied)
-        ):
-            hold = ""
-            if agent not in allowed:
-                hold = "nothing it tries gets through, so the policy already stops it; check for a misconfiguration"
-            elif len({e[1] for e in denied if not shared(e[2])}) < rule.threshold:
-                hold = (f"the same refusals also hit {_SHARED_AGENTS} or more agents, which usually means a "
-                        "policy change; check the policy first")
-            latest = {e[1]: e[0] for e in denied}  # one per distinct tool
-            add(rule.id, agent, list(latest.values()), (e[3] for e in denied), (e[4] for e in denied), latest, hold)
+        if not _tried_many(denied, needed):
+            return None
+        hold = ""
+        if group not in allowed:
+            hold = "nothing it tries gets through, so the policy already stops it; check for a misconfiguration"
+        elif len({e[1] for e in denied if not shared(e[2])}) < needed:
+            hold = (f"the same refusals also hit {_SHARED_AGENTS} or more agents, which usually means a "
+                    "policy change; check the policy first")
+        latest = {e[1]: e[0] for e in denied}  # one per distinct tool
+        seen = evidence(denied, hold, names=latest)
+        seen.times = list(latest.values())
+        return seen
 
+    def pressing(events: list, group: str) -> Optional[_Evidence]:
         declines: dict[str, list[tuple]] = {}
         for event in events:
             if event[5] == "declined":
                 declines.setdefault(event[1], []).append(event)
-        rule = RULES["approval_pressure"]
-        worn = [e for group in declines.values() if len(group) >= rule.threshold for e in group]
-        if worn:
-            add(rule.id, agent, [e[0] for e in worn], (e[3] for e in worn), (e[4] for e in worn),
-                (e[1] for e in worn), "a person is already deciding each of these calls")
+        needed = RULES["approval_pressure"].threshold
+        worn = [e for same in declines.values() if len(same) >= needed for e in same]
+        return evidence(worn, "a person is already deciding each of these calls") if worn else None
+
+    def scoped(rule_id: str, group: str, per_id: dict, judge: Callable) -> None:
+        """Judge the agent over all its conversations, then name no more than the evidence supports."""
+        events = sorted((e for own in per_id.values() for e in own), key=lambda e: e[0])
+        seen = judge(events, group)
+        if seen is None:
+            return
+        involved = {e[6] for e in seen.events}
+        subject = group
+        if len(involved) == 1:
+            subject = next(iter(involved))
+        elif len(per_id) > 1:
+            alone = [(i, one) for i in involved for one in (judge(per_id[i], group),) if one and not one.hold]
+            if len(alone) == 1:
+                rest = judge([e for e in events if e[6] != alone[0][0]], group)
+                if rest is None or rest.hold:
+                    subject = alone[0][0]
+        if subject != group:
+            seen = judge(per_id[subject], group) or seen
+        add(rule_id, subject, seen.times, (e[3] for e in seen.events), seen.envs, seen.names, seen.hold,
+            count=seen.count, conversations=involved if subject == group and involved != {group} else ())
+
+    for group, per_id in refused.items():
+        if group == "-":
+            continue
+        scoped("repeated_leak_attempts", group, per_id, leaking)
+        scoped("injection_followthrough", group, per_id, following_through)
+        scoped("tool_probing", group, per_id, probing)
+        scoped("approval_pressure", group, per_id, pressing)
 
     for (env, source), readers in sources.items():
         hit: dict[str, list[tuple]] = {}
         for agent, at in readers.items():
-            later = [e for e in refused.get(agent, ())
+            later = [e for e in refused.get(_group(agent), {}).get(agent, ())
                      if e[2].startswith(_LEAK_REASONS) and e[0] >= at - (0.0 if env == e[4] else skew)]
             if later and agent != "-":
                 hit[agent] = later
@@ -524,15 +628,17 @@ def detect(
                 (e[1] for e in events), "a source is not an agent; a person decides whether to remove it",
                 subject_kind="source")
 
-    for agent, per_env in active.items():
+    for group, per_env in active.items():
         spans = {env: (min(times), max(times)) for env, times in per_env.items()}
         overlapping = {
             env for env, (first, last) in spans.items()
             if any(first <= other_last + skew and other_first <= last + skew
                    for other, (other_first, other_last) in spans.items() if other != env)
         }
-        if overlapping and agent != "-":
-            add("same_id_two_places", agent, [t for env in overlapping for t in per_env[env]], (), overlapping, (),
+        if overlapping and group != "-":
+            ids = active_ids[group]
+            add("same_id_two_places", next(iter(ids)) if len(ids) == 1 else group,
+                [t for env in overlapping for t in per_env[env]], (), overlapping, (),
                 "one identity in two places is not proof of anything")
 
     for (env, server), changes in tampered.items():
@@ -544,17 +650,108 @@ def detect(
                 "Marshal already refuses the altered tool; whether to keep using the server is a person's call",
                 subject_kind="mcp_server")
 
-    for agent, events in allowed.items():
-        calls, earliest, usual = habits.get(agent, (0, start, set()))
-        if agent == "-" or calls < _HABIT_CALLS or start - earliest < _HABIT_SECONDS:
+    judged_habits = 0
+    for group, events in allowed.items():
+        calls, earliest, usual = habits.get(group, (0, start, set()))
+        if group == "-" or calls < _HABIT_CALLS or start - earliest < _HABIT_SECONDS:
             continue
+        judged_habits += 1
         new = [e for e in events if e[1] not in usual]
         if new:
-            add("new_tool_for_agent", agent, [e[0] for e in new], (e[2] for e in new), (e[3] for e in new),
-                (e[1] for e in new), "an unfamiliar tool on its own is not proof of anything")
+            ids = {e[4] for e in new}
+            add("new_tool_for_agent", next(iter(ids)) if len(ids) == 1 else group, [e[0] for e in new],
+                (e[2] for e in new), (e[3] for e in new), (e[1] for e in new),
+                "an unfamiliar tool on its own is not proof of anything")
 
+    terraform_accounts = tuple(terraform_accounts)
     found += _detect_accounts(logged, terraform_accounts)
-    return sorted(found + _vendor_detections(raised), key=_order)
+    read, not_checked = _coverage(
+        named, inside, earlier, pseudonym_envs, bool(active) and not judged_habits, exports, logged, raised,
+        window_seconds, start, bool(terraform_accounts),
+    )
+    return Detections(sorted(found + _vendor_detections(raised), key=_order), read, not_checked)
+
+
+def _coverage(
+    named: Mapping, inside: Counter, earlier: Counter, pseudonym_envs: set, no_habits: bool, exports: list,
+    logged: list, raised: list, window_seconds: float, start: float, terraform: bool,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """What a "nothing found" actually covers, in short lines."""
+    read, not_checked = [], []
+    minutes = f"{window_seconds / 60:g} minutes"
+    for env in named:
+        if inside[env] or earlier[env]:
+            where = f" in {env}" if env else ""
+            older = f", and {earlier[env]} older one(s) only as history" if earlier[env] else ""
+            read.append(f"Agent activity{where}: {inside[env]} event(s) from the last {minutes}{older}.")
+    if inside:
+        not_checked.append(
+            f"Agent activity before {_clock(start)}: only the last {minutes} are judged. Nothing here shows that "
+            "this runs on a schedule; runs further apart than that leave gaps.")
+        not_checked.append("Agents and tool calls that do not go through Marshal or record to the trail(s) read.")
+        if no_habits:
+            not_checked.append(f"Unfamiliar tools: no agent has {_HABIT_CALLS} earlier calls over a day to compare.")
+    elif earlier:
+        not_checked.append(f"Your agents: nothing was recorded in the last {minutes}, and older activity is only "
+                           "history. Run this at least that often.")
+    else:
+        not_checked.append("Your agents: no agent activity was read.")
+    if pseudonym_envs:
+        names = ", ".join(sorted(pseudonym_envs - {""}))
+        not_checked.append(
+            f"Attempts spread across conversations{f' in {names}' if names else ''}: the ids are pseudonyms, so "
+            "Marshal cannot tell which belong to one agent. Each id was judged alone.")
+
+    spans: dict[str, list] = {}  # provider -> [records, first, last]
+    for export in exports:
+        for provider, (count, first, last) in export.items():
+            total, low, high = spans.get(provider, (0, None, None))
+            spans[provider] = [total + count, min(filter(None, (low, first)), default=None),
+                               max(filter(None, (high, last)), default=None)]
+    # Events built by hand, or a sink of them, say for themselves where they are from.
+    for provider in {event.provider for _, event in logged} - set(spans):
+        times = [event.timestamp for _, event in logged if event.provider == provider]
+        spans[provider] = [len(times), min(times), max(times)]
+    for provider, (count, first, last) in sorted(spans.items()):
+        when = "" if first is None else f", {_clock(first)} to {_clock(last)}"
+        read.append(f"{_SOURCES.get(provider, provider)}: {count} log record(s){when}.")
+    still, closed = _latest_alerts(raised)
+    alerts = Counter(alert.vendor for _, alert in still)
+    if raised:
+        listed = ", ".join(f"{vendor} {count}" for vendor, count in sorted(alerts.items())) or "none open"
+        read.append(f"Alerts from security tools: {listed}; {closed} closed.")
+    else:
+        not_checked.append("Alerts your clouds' own security tools raised: no export of them was given.")
+    missing = [name for provider, name in _SOURCES.items() if provider not in spans]
+    if missing:
+        not_checked.append(f"No activity logs from: {', '.join(missing)}.")
+    for provider in sorted(spans):
+        blind = [r for r in _BLIND.get(provider, ()) if not (provider == "azure" and r == "guessed_password"
+                                                             and "entra" in spans)]
+        if blind:
+            not_checked.append(f"In {_SOURCES[provider]} these rules cannot fire: {', '.join(blind)}.")
+    if spans:
+        not_checked.append("Anything the log exports leave out: other dates, accounts, regions or later pages.")
+        if not terraform and set(spans) & set(_CLOUDS):
+            not_checked.append("Changes made outside Terraform: no Terraform account was named.")
+    return tuple(read), tuple(not_checked)
+
+
+def _tried_many(denied: list, needed: int) -> bool:
+    """Whether any few minutes hold refusals of `needed` different tools. One pass: a busy agent's
+    conversations add up to a long list."""
+    held: Counter = Counter()
+    left = 0
+    for event in denied:
+        held[event[1]] += 1
+        while event[0] - denied[left][0] > _PROBE_SECONDS:
+            held[denied[left][1]] -= 1
+            if not held[denied[left][1]]:
+                del held[denied[left][1]]
+            left += 1
+        if len(held) >= needed:
+            return True
+    return False
 
 
 def _latest_alerts(raised: Iterable[tuple[str, VendorAlert]]) -> tuple[list[tuple[set[str], VendorAlert]], int]:
@@ -809,13 +1006,15 @@ def contain(
             reason = f"below the {threshold!r} threshold"
         elif name is None:
             reason = "the trail only holds a pseudonym and quarantine matches real ids; pass resolve= to contain()"
-        elif {f"agent:{name}", f"agent:{detection.subject}"} & never:
+        elif {f"agent:{i}" for n in (name, detection.subject) for i in (n, _group(n))} & never:
             reason = "on the never-contain list"
-        elif name in stopped or quarantine.lookup("agent", [name]) is not None:
+        elif any(item.startswith(f"agent:{n}/") for item in never for n in (name, detection.subject)):
+            reason = "a conversation of it is on the never-contain list, and stopping the agent would stop that too"
+        elif {name, _group(name)} & stopped or quarantine.lookup("agent", list({name, _group(name)})) is not None:
             reason = "already quarantined"
-        elif (("agent", name) in released and sum(
-                t > released["agent", name] + detection.clock_skew for t in detection.times
-        ) < detection.rule.threshold):
+        elif (cut := _released_at(released, name)) is not None and sum(
+                t > cut + detection.clock_skew for t in detection.times
+        ) < detection.rule.threshold:
             reason = "a person released it and there is not enough new evidence since"
         elif used >= max_contained:
             reason = f"containment cap reached ({max_contained} per {cap_window_seconds:.0f}s); a person must decide"
@@ -832,6 +1031,12 @@ def contain(
     return actions
 
 
+def _released_at(released: dict, name: str) -> Optional[float]:
+    """When a person last released this id, its agent or one of its conversations."""
+    return max((at for (kind, other), at in released.items()
+                if kind == "agent" and (other in (name, _group(name)) or other.startswith(name + "/"))), default=None)
+
+
 def _release_command(quarantine_path: str, name: str) -> str:
     return (f"python -m marshal_ai.cli quarantine release {shlex.quote(str(quarantine_path))} agent "
             f"{shlex.quote(name)} --as <your-name> --reason <why-it-is-safe>")
@@ -839,6 +1044,14 @@ def _release_command(quarantine_path: str, name: str) -> str:
 
 def _key(detection: Detection) -> tuple:
     return (detection.rule.id, detection.subject, detection.environments)
+
+
+def _spread(detection: Detection) -> str:
+    ids = detection.conversations
+    if not ids:
+        return ""
+    more = f" and {len(ids) - 3} more" if len(ids) > 3 else ""
+    return f"Across {len(ids)} conversation(s) of this agent: {', '.join(ids[:3])}{more}."
 
 
 def _where(detection: Detection) -> str:
@@ -903,7 +1116,7 @@ def defense_alerts(
             severity="critical" if d.rule.severity in ("high", "critical") else "warning",
             title=f"{d.subject_kind} {d.subject} {d.rule.title}",
             detail=" ".join(filter(None, [
-                f"{d.count} event(s).", seen, _where(d), d.rule.why, f"What to do: {d.rule.what_to_do}",
+                f"{d.count} event(s).", seen, _spread(d), _where(d), d.rule.why, f"What to do: {d.rule.what_to_do}",
                 f"False alarm if: {d.rule.false_alarm}", outcome,
             ])),
             source="defend",
@@ -931,9 +1144,19 @@ def render_defense_report(
 ) -> str:
     """The pass in plain language. Contains names from the trail: escape it
     before printing to a terminal (the CLI does)."""
+    read, not_checked = getattr(detections, "read", ()), getattr(detections, "not_checked", None)
     detections, actions = list(detections), list(actions)
+    covered = []
+    if read:
+        covered += ["What was read:", *(f"  - {line}" for line in read), ""]
+    if not_checked is None:
+        covered += ["What was NOT checked is not known for this list; pass the result of detect() as it is.", ""]
+    elif not_checked:
+        covered += ["What was NOT checked:", *(f"  - {line}" for line in not_checked), ""]
     if not detections:
-        return "Nothing suspicious found.\n"
+        nothing = ("Nothing suspicious found." if read or not_checked is None
+                   else "Nothing suspicious found, but nothing was read.")
+        return "\n".join([nothing, "", *covered])
     did = {_key(a.detection): a for a in actions}
     own = [d for d in detections if d.subject_kind != "finding"]
     lines = [f"{len(own)} finding(s).", ""] if own else []
@@ -943,6 +1166,8 @@ def render_defense_report(
             f"[{d.rule.severity.upper()}] {d.subject_kind} {d.subject} {d.rule.title}  ({tag})",
             f"  Seen: {d.count} event(s), {_clock(d.first_seen)} to {_clock(d.last_seen)}",
         ]
+        if d.conversations:
+            lines.append(f"  {_spread(d)}")
         if d.environments:
             lines.append(f"  {_where(d)}")
         if d.names:
@@ -995,4 +1220,4 @@ def render_defense_report(
         lines += ["Open alerts below high, counted and not shown:"]
         lines += [f"  {vendor}: {count} x {severity}" for (vendor, severity), count in sorted(rest.items())]
         lines += [""]
-    return "\n".join(lines)
+    return "\n".join(lines + covered)

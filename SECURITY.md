@@ -97,6 +97,10 @@ Stated limits, so nobody relies on something that isn't there:
   Archive checkpoints aren't signed, so the same applies to archived records.
   Upgrade every process that writes to a trail before archiving it.
 
+- **Flooding the decision service.** Idle connections can't hold it, but a
+  flood of new ones from the same machine or proxy can still cut clients
+  off. Agents must treat that as a refusal. Put a rate-limiting proxy in
+  front of anything exposed.
 - **Who approves.** Names given to `--as` are taken as typed. An agent that
   can run commands or write files as the same user can reach the approval,
   stop, settings and log files. Keep them under another account, or use the

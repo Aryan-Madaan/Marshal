@@ -50,6 +50,8 @@ def test_stopping_an_agent_stops_its_conversations_only(tmp_path):
             guarded(q, refused)
     assert guarded(q, "support2/chat-1") == "ran"
     assert guarded(q, "other/support") == "ran"
+    q.quarantine("agent", "spiffe:", reason="x", by="ann")
+    assert guarded(q, "spiffe://corp/bot") == "ran"  # a URI is one id, as in `defend`
 
 
 @pytest.mark.parametrize("approver", ["bot/chat-1", "bot", "alice"])

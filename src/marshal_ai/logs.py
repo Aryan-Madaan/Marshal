@@ -33,7 +33,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
-from typing import Any, BinaryIO, Callable, Iterator, Optional, Union
+from typing import Any, BinaryIO, Callable, Iterable, Iterator, Optional, Union
 
 from marshal_ai._fields import _clean, _dict, _epoch, _flat, _list
 from marshal_ai.findings import VendorAlert, _alert_parser
@@ -78,11 +78,27 @@ class LogEvent:
         return {"kind": "log", **asdict(self)}
 
 
+class _Events(list):
+    """The events read, plus which kinds of log they came from. A log with nothing for a rule to use was still
+    read, and `defend` has to tell that apart from one that was never given."""
+
+    def __init__(self, events: Iterable = ()) -> None:
+        super().__init__(events)
+        self.providers: dict[str, list] = {}  # provider -> [records, first, last]
+
+    def saw(self, provider: str, at: Optional[float]) -> None:
+        span = self.providers.setdefault(provider, [0, None, None])
+        span[0] += 1
+        if at is not None:
+            span[1] = at if span[1] is None else min(at, span[1])
+            span[2] = at if span[2] is None else max(at, span[2])
+
+
 @dataclass
 class LogRead:
     """What `read_logs` got. Anything in `problems` means the events do not cover everything it was given."""
 
-    events: list[Union[LogEvent, VendorAlert]] = field(default_factory=list)
+    events: list[Union[LogEvent, VendorAlert]] = field(default_factory=_Events)
     problems: list[str] = field(default_factory=list)
     files: int = 0
     records: int = 0  # records or lines understood, whether or not a rule uses them
@@ -619,6 +635,10 @@ def _parser(record: Any) -> Optional[Callable[[dict], list]]:
     return None
 
 
+_PROVIDER_OF = {
+    _cloudtrail: "aws", _azure: "azure", _entra: "entra", _gcp: "gcp", _oci: "oci", _alibaba: "alibaba",
+    _github: "github",
+}
 # Keys the exports wrap their lists in: CloudTrail, Azure storage, Microsoft APIs, `aws cloudtrail lookup-events` and
 # ActionTrail, AWS and OCSF findings, Alibaba Security Center.
 _WRAPPERS = ("Records", "records", "value", "Events", "Findings", "findings", "listFindingsResults", "SuspEvents")
@@ -711,6 +731,7 @@ def _sshd_line(line: str, modified: float, out: LogRead, seen: dict[str, int]) -
     sshd = _SSHD.match(rest)
     if not sshd:
         return
+    out.events.saw("ssh", at)
     message, times = sshd[1], 1
     repeated = _REPEATED.fullmatch(message)
     if repeated:
@@ -778,6 +799,8 @@ def _take(value: Any, out: LogRead) -> None:
             out.unreadable += 1
             continue
         out._saw(at)
+        if parse in _PROVIDER_OF:
+            out.events.saw(_PROVIDER_OF[parse], at)
         out.events += events
 
 
