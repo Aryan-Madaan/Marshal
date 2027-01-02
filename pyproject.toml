@@ -1,6 +1,6 @@
 [project]
 name = "marshal-ai"
-version = "0.28.0"
+version = "0.29.0"
 description = "The open-source security framework for AI agents: see what your agents do, stop what they shouldn't, and prove it afterwards."
 readme = "README.md"
 license = { file = "LICENSE" }

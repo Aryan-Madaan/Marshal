@@ -34,12 +34,13 @@ techniques, and prints the code that uses it. → [Guide](docs/policy-files.md)
 marshal-ai init policies.yaml
 ```
 
-**3. Keep watch.** Finds attacks that take several steps to see, across every
-place your agents run, and can stop the agent until a person releases it.
+**3. Keep watch.** Finds attacks that take several steps to see, across your
+agents, cloud accounts, code host and servers, and can stop an agent until a
+person releases it.
 → [Guide](docs/detect-and-contain.md)
 
 ```bash
-marshal-ai defend aws-prod=aws.db onprem=onprem.db                    # look only
+marshal-ai defend agents=audit.db aws=cloudtrail/ onprem=/var/log/auth.log    # look only
 marshal-ai defend audit.db --quarantine quarantine.db --contain high    # and stop it
 ```
 
@@ -76,6 +77,7 @@ would have done and changes nothing.
 | Loops and runaway bills | Rate limits, loop breakers and budgets that hold across machines | [Models](docs/models.md) |
 | Data processed in the wrong country, or kept too long | Routes by jurisdiction and retention terms, or refuses | [Models](docs/models.md) |
 | A hijacked agent keeps trying | Detects the pattern and quarantines the agent | [Detect](docs/detect-and-contain.md) |
+| Someone breaks into a cloud account or server | Reads the logs you export from AWS, Azure, Google Cloud, GitHub and Linux, and tells you what to do first | [Detect](docs/detect-and-contain.md) |
 | Someone edits the log afterwards | Hash-chained trail, with anchors you keep elsewhere | [Audit](docs/audit-and-compliance.md) |
 | A rule change reopens a hole | Replays known attacks and last week's traffic against the new rules | [Policy files](docs/policy-files.md) |
 

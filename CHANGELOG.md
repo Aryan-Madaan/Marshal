@@ -21,6 +21,8 @@ Marshal is in alpha: the API can change between versions.
 
 ## Releases
 
+- **v0.29** `defend` also reads exported AWS, Azure, Entra, Google Cloud,
+  GitHub and Linux sign-in logs.
 - **v0.28** `marshal-ai init`: a commented, tested policy file from plain
   answers. Results can be scanned for credentials only.
 - **v0.27** `marshal-ai defend`: detect attacks across several environments

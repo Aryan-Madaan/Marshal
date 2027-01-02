@@ -46,6 +46,41 @@ service with `--quarantine`.
 | high | was read by several agents that then tried the same refused thing | Many agents read this source anyway, and a policy change now refuses something they all normally do. |
 | low | was active in two environments at the same time | It is deployed in both environments on purpose, or two unrelated agents share a name. |
 
+## Watch your cloud, code host and servers too
+
+Export the logs and name them in the same command. Marshal needs no cloud
+password and no network for this.
+
+```bash
+marshal-ai defend agents=audit.db aws=cloudtrail/ github=github-audit.json onprem=/var/log/auth.log
+```
+
+It reads AWS CloudTrail, the Azure Activity Log, Microsoft Entra sign-in
+logs, Google Cloud Audit Logs, the GitHub organisation audit log and Linux
+sshd logs, plain or gzipped, one file or a whole folder. It looks for:
+
+- audit logging or a sign-in protection switched off;
+- a password guessed after many tries, and access handed out afterwards;
+- the root account being used;
+- administrator rights or a long-lived key given out;
+- storage, code, or an admin or database port opened to the internet;
+- a stolen key being tried on many services;
+- many secrets read, or many databases and stores deleted, within minutes.
+
+Marshal can't stop a cloud account, so each finding gives the first step to
+take by hand. Everything in the files is judged, however old, and the report
+prints the period they cover. Anything it couldn't read is listed and the
+command exits 2.
+
+Know the gaps. It sees only what you exported, when you run it. It can't
+tell whether a log is complete or was altered: an intruder who controls a
+server can edit its `auth.log`. Azure doesn't log refused requests, and
+reads of secrets appear only if data access logging is on. The formats were
+built from the vendors' documentation and haven't been tried on every real
+export, so please report a log it doesn't recognise.
+
+Run `python examples/watch_cloud_logs_example.py`.
+
 ## What keeps it from causing an outage
 
 Whoever can make an agent look hostile could get it stopped. So:
@@ -63,6 +98,6 @@ Whoever can make an agent look hostile could get it stopped. So:
 ## Limits
 
 It runs when you schedule it, so an attack has until the next run. It sees
-only what goes through Marshal's guards. Agent ids are trusted as written.
+only what goes through Marshal's guards and the logs you give it. Agent ids are trusted as written.
 Clocks differ between machines, so events in different trails less than a
 minute apart aren't treated as ordered.

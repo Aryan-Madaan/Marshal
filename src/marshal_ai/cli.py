@@ -24,6 +24,7 @@ Usage:
     marshal-ai defend audit.db                   # what is attacking? (dry run)
     marshal-ai defend audit.db --quarantine quarantine.db --contain high --alerts alerts.db
     marshal-ai defend aws-prod=aws.db onprem=onprem.db   # several environments at once
+    marshal-ai defend agents=audit.db aws=cloudtrail/ onprem=/var/log/auth.log   # exported logs too
     marshal-ai inventory audit.jsonl            # Mermaid graph
     marshal-ai archive audit.db 2026-q1.jsonl.gz --older-than-days 180
     marshal-ai verify audit.db 2026-q1.jsonl.gz 2026-q2.jsonl.gz
@@ -35,7 +36,8 @@ Usage:
     marshal-ai scan .                           # security check of an agent project
 
 `health`, `inventory`, `replay` and `defend` read a JSONLAuditSink file or a
-SQLiteAuditSink database (`.db`/`.sqlite`). `redteam` exits non-zero when any
+SQLiteAuditSink database (`.db`/`.sqlite`); `defend` also reads exported
+logs (`marshal_ai.logs`). `redteam` exits non-zero when any
 scenario fails, so it can gate CI; `verify` does when the audit chain (and
 any archives, given oldest first) doesn't check out. `replay` shows what a
 changed policy file would have decided differently on recorded traffic; with
@@ -359,6 +361,7 @@ def _read_trail(path: str, since: float) -> "tuple[Optional[list[AuditableEvent]
 def cmd_defend(args: argparse.Namespace) -> None:
     from marshal_ai.alerts import Alert, AlertManager
     from marshal_ai.defend import HISTORY_SECONDS, contain, defense_alerts, detect, render_defense_report
+    from marshal_ai.logs import _looks_like_logs, read_logs
     from marshal_ai.quarantine import Quarantine
 
     paths = _labelled_trails(args.trails)
@@ -369,8 +372,16 @@ def cmd_defend(args: argparse.Namespace) -> None:
         _cannot_run(f"no quarantine database at {args.quarantine}; use the one your agents' policies open")
 
     now = time.time()
-    trails, problems = {}, {}
+    trails, problems, logs = {}, {}, {}
     for label, path in paths.items():
+        if _looks_like_logs(path):
+            logs[label] = read = read_logs(path)
+            if read.events or read.records:
+                trails[label] = read.events
+            if read.problems:
+                more = f" (and {len(read.problems) - 5} more)" if len(read.problems) > 5 else ""
+                problems[label or path] = "; ".join(read.problems[:5]) + more
+            continue
         entries, problem = _read_trail(path, now - args.window - HISTORY_SECONDS)
         if entries is not None:
             trails[label] = entries
@@ -382,7 +393,7 @@ def cmd_defend(args: argparse.Namespace) -> None:
     # unreadable or fails verification must not be written to.
     record = None
     if args.quarantine:
-        only = paths.get("") if not problems else None
+        only = paths.get("") if not problems and not logs else None  # never write into somebody's log
         record = _open_sink(only or f"{args.quarantine}.audit.jsonl")
     quarantine = Quarantine(args.quarantine, audit_sink=record) if args.quarantine else None
     try:
@@ -393,17 +404,28 @@ def cmd_defend(args: argparse.Namespace) -> None:
                                   dry_run=not args.contain, never=args.never, now=now)
             except ValueError as exc:
                 _cannot_run(str(exc))
+        sources = {label or paths[label]: "logs" if label in logs else "audit trail" for label in paths}
         for label, problem in problems.items():
-            _print_safe_lines(f"PROBLEM: audit trail {label}: {problem}. Findings may be incomplete or wrong.")
+            _print_safe_lines(f"PROBLEM: {sources[label]} {label}: {problem}. Findings may be incomplete or wrong.")
+        for label, read in logs.items():
+            span = ""
+            if read.first is not None:
+                span = (f", {time.strftime('%Y-%m-%d %H:%M', time.gmtime(read.first))} to "
+                        f"{time.strftime('%Y-%m-%d %H:%M', time.gmtime(read.last))} UTC")
+            _print_safe_lines(f"Read {label or paths[label]}: {read.records} log record(s) in {read.files} "
+                              f"file(s){span}.")
+            if read.assumed_utc:
+                print("  Times without a year or zone were read as UTC, with the year taken from the file's date.")
         for label, entries in trails.items():
-            if label:
+            if label and label not in logs:
                 _print_safe_lines(f"Read {label}: {len(entries)} entries.")
         if trails:
             _print_safe_lines(render_defense_report(detections, actions, args.quarantine or "quarantine.db"))
         if args.alerts:
             alerts = defense_alerts(detections, actions, quarantine, args.quarantine or "quarantine.db")
             alerts += [
-                Alert(f"defend:trail:{label}", "critical", f"audit trail {label} is not trustworthy", problem, "defend")
+                Alert(f"defend:trail:{label}", "critical", f"{sources[label]} {label} is not trustworthy", problem,
+                      "defend")
                 for label, problem in problems.items()
             ]
             manager = AlertManager(args.alerts, audit_sink=record)
@@ -731,8 +753,9 @@ def build_parser() -> argparse.ArgumentParser:
     h_parser.add_argument("--window", type=float, default=900.0, help="Trailing window in seconds (default 900)")
     h_parser.set_defaults(func=cmd_health)
 
-    d_parser = subparsers.add_parser("defend", help="Find attacks in audit trails and, if asked, contain them")
-    d_parser.add_argument("trails", nargs="+", metavar="[name=]audit", help="Audit trails (.jsonl or .db)")
+    d_parser = subparsers.add_parser("defend", help="Find attacks in audit trails and exported logs and, if asked, contain agents")
+    d_parser.add_argument("trails", nargs="+", metavar="[name=]path",
+                          help="Audit trails (.jsonl or .db), and exported log files or folders")
     d_parser.add_argument("--window", type=float, default=900.0, help="Trailing window in seconds (default 900)")
     d_parser.add_argument("--quarantine", help="Quarantine database; without --contain, only preview")
     d_parser.add_argument("--contain", choices=["low", "medium", "high", "critical"],

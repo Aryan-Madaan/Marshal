@@ -50,8 +50,8 @@ _HANDLER_IDENTITIES = frozenset({
     "redteam-decline",
 })
 _VIA_GRANT = re.compile(r"(.*?)( via grant g-[0-9a-f]+)?", re.DOTALL)
-# Alert keys that end in an agent id.
-_AGENT_ALERT = re.compile(r"(health:agent:|defend:agent:[a-z_]+:)(.*)", re.DOTALL)
+# Alert keys that end in an agent or account id.
+_AGENT_ALERT = re.compile(r"(health:agent:|defend:(?:agent|account):[a-z_]+:)(.*)", re.DOTALL)
 
 
 class PseudonymizingAuditSink(AuditSink):

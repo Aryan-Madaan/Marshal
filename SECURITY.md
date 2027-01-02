@@ -48,6 +48,7 @@ definitions. These are the guarantees it is built and tested to keep.
 | A standing approval used for more than it was meant for | Grants are bound to one agent, tool and argument range, expire within 24 hours and have a use count; they never override a denial | `tests/test_grants.py` |
 | Forged or over-reaching decision-service clients | Per-client tokens stored as digests; the server config decides which agents a client may act as and every tool's tier | `tests/test_service.py` |
 | A hijacked agent that keeps trying | `detect` and `contain` quarantine the actor, with a cap, a never-list and a dry run by default | `tests/test_defend.py` |
+| A cloud, code-host or server account being taken over | `defend` reads exported logs for a short list of high-signal patterns; log content is treated as hostile (bounded, escaped, unforgeable by user name) | `tests/test_logs.py` |
 | Leaked keys, hidden instructions and exposed services in a project | `marshal-ai scan`, which runs nothing it finds and makes no network calls | `tests/test_scan.py` |
 
 Stated limits, so nobody relies on something that isn't there:
@@ -79,6 +80,9 @@ Stated limits, so nobody relies on something that isn't there:
   Marshal, and trusts agent ids as written. Quarantine reaches only
   processes that check the same store. The command line records alerts; it
   doesn't send them.
+- **Exported logs** are read as given. Marshal can't tell whether they are
+  complete or were altered, and never acts on a cloud account. Some field
+  names come from API references rather than sample records.
 - **The scanner** reads files as text. Terraform isn't evaluated, packages
   aren't looked up for known vulnerabilities, and a pull request can add its
   own `.marshal-scan-ignore`. A clean report is not a guarantee.

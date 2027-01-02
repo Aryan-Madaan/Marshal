@@ -46,6 +46,11 @@ agent look hostile can get it stopped. The guards against that are:
   not quarantined again until there is enough evidence from after the
   release.
 
+Exported cloud, code-host and server logs (`marshal_ai.logs`) can be given to `detect` the same way.
+Their events are about accounts, not agents, have rules of their own and are never contained: Marshal has
+no access to those accounts. They are judged over everything read, not only the trailing window, because an
+export is usually hours or days old.
+
 Principal ids are trusted as written. If callers can choose their own
 principal id, they can choose whose behaviour it looks like.
 """
@@ -55,12 +60,15 @@ from __future__ import annotations
 import re
 import shlex
 import time
+from bisect import bisect_left, bisect_right
+from collections import Counter
 from dataclasses import dataclass
 from typing import Callable, Iterable, Mapping, Optional, Union
 
 from marshal_ai.alerts import Alert
 from marshal_ai.audit import AuditableEvent, AuditSink
 from marshal_ai.flow import UNTRUSTED_CONTENT, FlowLabelEntry
+from marshal_ai.logs import LogEvent
 from marshal_ai.mcp import MCPToolDefinitionEntry
 from marshal_ai.privacy import PseudonymizingAuditSink
 from marshal_ai.quarantine import Quarantine
@@ -82,6 +90,22 @@ _HABIT_CALLS = 50
 _HABIT_SECONDS = 86_400.0
 # What `Quarantine`'s policies say. Anchored and quote-aware: tool names and other reasons carry text an agent
 # chose, which must not be able to pass for this and hide a refusal.
+_GUESS_SECONDS = 3600.0  # failed sign-ins this long before a success count against it
+_AFTER_GUESS_SECONDS = 86_400.0  # access granted this long after one is treated as the attacker's
+_BURST_SECONDS = 600.0
+_PROBED_SERVICES = 3
+# The first thing to do by hand about an account, by where it lives.
+_FIRST_STEP = {
+    "aws": "in the AWS console under IAM, deactivate this identity's access keys and change its password (for a "
+           "role, use 'Revoke active sessions'; for the root user, change the password and check its MFA and keys)",
+    "azure": "in the Microsoft Entra admin center, open the user, revoke their sessions and reset the password (for "
+             "an application, delete its client secrets)",
+    "entra": "in the Microsoft Entra admin center, open the user, revoke their sessions and reset the password",
+    "gcp": "suspend the user in the Google Admin console, or for a service account disable it in IAM",
+    "github": "in your GitHub organisation under People, remove this member until you have spoken to them",
+    "ssh": "on that server, lock the account's password (sudo passwd -l <user>), remove keys you do not know "
+           "from its authorized_keys and end its sessions",
+}
 _BY_QUARANTINE = re.compile(r"""(?:agent|tool '[^'\\]*'|tool "[^"\\]*") is quarantined: """)
 _PSEUDONYM = re.compile(r"p-[0-9a-f]{32}\Z")
 
@@ -101,7 +125,7 @@ class DefenseRule:
     why: str
     what_to_do: str
     false_alarm: str  # what innocent thing looks the same
-    owasp: str  # OWASP Top 10 for Agentic Applications (2026)
+    owasp: str  # OWASP Top 10 for Agentic Applications (2026); "" for the rules about accounts
 
 
 RULES: dict[str, DefenseRule] = {rule.id: rule for rule in (
@@ -176,6 +200,84 @@ RULES: dict[str, DefenseRule] = {rule.id: rule for rule in (
         "It is deployed in both environments on purpose, or two unrelated agents share a name.",
         "ASI03",
     ),
+    DefenseRule(
+        "logging_off", "critical", 1,
+        "switched off audit logging or a sign-in protection",
+        "An intruder turns off the record, or the second lock, before doing what they came to do.",
+        "Turn it back on now, then go through what this account did before and after.",
+        "Somebody was replacing or tidying up a log trail or sign-in setup on purpose.",
+        "",
+    ),
+    DefenseRule(
+        "guessed_password", "high", 5,  # counted in failed sign-ins within an hour
+        "signed in right after many failed attempts",
+        "Many wrong passwords and then a right one is what a guessed or reused password looks like.",
+        "Ask the owner whether it was them. If not, or nobody can say, treat the account as taken over: new "
+        "password, two-factor sign-in, and check what it did afterwards.",
+        "The owner forgot their password, or many people behind one office address mistyped theirs.",
+        "",
+    ),
+    DefenseRule(
+        "access_after_guessed_password", "critical", 1,
+        "gave out access soon after a suspicious sign-in",
+        "Once inside, an intruder makes a second way in, so that changing the password does not remove them.",
+        "Remove the key, role or permission listed, then deal with the account that signed in.",
+        "The owner mistyped their password several times and then did planned access changes.",
+        "",
+    ),
+    DefenseRule(
+        "root_used", "high", 1,
+        "is the root account, and it was used",
+        "The root account can do anything and cannot be limited. Day-to-day work should never need it.",
+        "Confirm who used it and why. Give people their own accounts, turn on two-factor sign-in for root and "
+        "delete its access keys.",
+        "A task that only root can do, such as changing billing or closing the account, or a server you "
+        "administer as root on purpose.",
+        "",
+    ),
+    DefenseRule(
+        "admin_granted", "medium", 1,
+        "gave administrator rights or a new long-lived key",
+        "Administrator rights and keys that never expire are how a short break-in becomes a lasting one.",
+        "Check that you expected it. If not, remove it.",
+        "Onboarding somebody, or a deployment tool such as Terraform creating a service account and its key.",
+        "",
+    ),
+    DefenseRule(
+        "made_public", "high", 1,
+        "opened something to the whole internet",
+        "Public storage, code, and open database or remote-login ports are found by scanners within hours.",
+        "Close it again unless it is meant to be public. If it held data or secrets, assume they were copied "
+        "and change the secrets.",
+        "A public website, a deliberate open-source release, or a remote-login port you really mean to expose.",
+        "",
+    ),
+    DefenseRule(
+        "stolen_key_probing", "high", 10,  # counted in different refused operations
+        "was refused many different things within minutes",
+        "Somebody holding a stolen key tries everything to learn what it can do.",
+        "Find where this key or session is kept and who could have copied it. If the calls are not yours, "
+        "deactivate it.",
+        "A security scanner, or a new tool or script running with too few permissions.",
+        "",
+    ),
+    DefenseRule(
+        "mass_secret_read", "medium", 25,  # counted in different secrets
+        "read a large number of secrets within minutes",
+        "Taking every secret at once is usually the step after getting in.",
+        "Check that this identity has a reason to read them all. If not, deactivate it and change the secrets.",
+        "Terraform, a backup or a deployment that loads all its settings at once.",
+        "",
+    ),
+    DefenseRule(
+        "mass_deletion", "high", 5,  # counted in different things destroyed
+        "deleted many databases, stores or keys within minutes",
+        "Destroying data, often with a demand for money, is how many break-ins end.",
+        "Stop the account now, then check what is gone and what can be restored. Key deletions can often still "
+        "be cancelled.",
+        "A planned clean-up, or a test environment being torn down.",
+        "",
+    ),
 )}
 
 
@@ -187,7 +289,7 @@ class Detection:
     automatically ("" means it may be). Names and counts only."""
 
     rule: DefenseRule
-    subject_kind: str  # "agent" | "mcp_server" | "source"
+    subject_kind: str  # "agent" | "mcp_server" | "source" | "account"
     subject: str
     count: int
     times: tuple[float, ...]
@@ -199,6 +301,7 @@ class Detection:
     hold: str = ""
     pseudonymous: bool = False
     clock_skew: float = 0.0
+    sources: tuple[str, ...] = ()  # network addresses, for accounts
 
 
 @dataclass(frozen=True)
@@ -229,7 +332,10 @@ def detect(
     whether a session had already taken in untrusted content, and what an
     agent normally uses. The new-tool rule needs at least 50 earlier calls
     by that agent reaching back a day or more, and says nothing without
-    them."""
+    them.
+
+    `marshal_ai.logs.LogEvent`s are all judged, whatever `window_seconds` and `now`
+    say, by the account rules."""
     now = time.time() if now is None else now
     start = now - window_seconds
     named = trails if isinstance(trails, Mapping) else {"": trails}
@@ -246,12 +352,16 @@ def detect(
     pseudonym_envs: set[str] = set()
     sources: dict[tuple[str, str], dict[str, float]] = {}  # (env, source) -> agent -> when it was tainted by it
     active: dict[str, dict[str, list[float]]] = {}  # agent -> env -> call times inside the window
+    logged: list[tuple[str, LogEvent]] = []  # (env, event) from exported logs
 
     for env, trail in named.items():
         if isinstance(trail, PseudonymizingAuditSink):
             pseudonym_envs.add(env)
         entries = trail.query(since=since, until=until) if isinstance(trail, AuditSink) else trail
         for entry in entries:
+            if isinstance(entry, LogEvent):
+                logged.append((env, entry))
+                continue
             at, agent = entry.timestamp, entry.principal_id
             if not since <= at <= until:
                 continue
@@ -415,7 +525,168 @@ def detect(
             add("new_tool_for_agent", agent, [e[0] for e in new], (e[2] for e in new), (e[3] for e in new),
                 (e[1] for e in new), "an unfamiliar tool on its own is not proof of anything")
 
-    return sorted(found, key=_order)
+    return sorted(found + _detect_accounts(logged), key=_order)
+
+
+def _burst(events: list, item: Callable, enough: Callable[[Counter], bool]) -> list:
+    """The events, in time order, that fall in any ten minutes whose distinct items are `enough`."""
+    held: Counter = Counter()
+    picked: list = []
+    left = done = 0
+    for right, pair in enumerate(events):
+        held[item(pair[1])] += 1
+        while pair[1].timestamp - events[left][1].timestamp > _BURST_SECONDS:
+            old = item(events[left][1])
+            held[old] -= 1
+            if not held[old]:
+                del held[old]
+            left += 1
+        if enough(held):
+            picked += events[max(left, done):right + 1]
+            done = right + 1
+    return picked
+
+
+def _several_services(operations: Iterable[str]) -> bool:
+    """Of "service:operation" names. Stops at the answer: this runs once for every refusal."""
+    services: set[str] = set()
+    for name in operations:
+        services.add(name.split(":", 1)[0])
+        if len(services) >= _PROBED_SERVICES:
+            return True
+    return False
+
+
+def _guessed(events: list) -> tuple[dict, dict]:
+    """Sign-ins that worked after many that did not: account -> the events, and account -> [(time, address)]."""
+    by_account: dict[str, list] = {}
+    by_address: dict[str, list] = {}
+    known: dict[tuple[str, str], float] = {}  # (account, address) -> first time it ever got in from there
+    for pair in events:
+        event = pair[1]
+        if event.action == "signin" and event.outcome == "failure":
+            if event.principal_id != "unknown":
+                by_account.setdefault(event.principal_id, []).append(pair)
+            if event.source:
+                by_address.setdefault(event.source, []).append(pair)
+    times = {id(group): [p[1].timestamp for p in group] for d in (by_account, by_address) for group in d.values()}
+    found: dict[str, list] = {}
+    when: dict[str, list[tuple[float, str]]] = {}
+    for pair in events:
+        event = pair[1]
+        if event.action not in ("signin", "key_signin") or event.outcome != "success":
+            continue
+        account, at = event.principal_id, event.timestamp
+        # A key cannot be guessed, but it does show that the account is at home at this address.
+        if event.action == "signin":
+            failed: Optional[tuple[list, int, int]] = None  # (failures, from, to)
+            for group in (by_account.get(account), by_address.get(event.source)):
+                if group is None:
+                    continue
+                low = bisect_left(times[id(group)], at - _GUESS_SECONDS)
+                high = bisect_right(times[id(group)], at)
+                usual = known.get((account, event.source), at) < (times[id(group)][low] if high > low else at)
+                if high - low >= RULES["guessed_password"].threshold and not usual:
+                    if failed is None or high - low > failed[2] - failed[1]:
+                        failed = (group, low, high)
+            if failed:
+                if account not in found:  # evidence from the first time is enough; copying it each time is not
+                    group, low, high = failed
+                    found[account] = [*group[low:high], pair]
+                when.setdefault(account, []).append((at, event.source))
+        known.setdefault((account, event.source), at)
+    return found, when
+
+
+def _account_detection(rule_id: str, account: str, events: list, count: Optional[int] = None) -> Detection:
+    times = tuple(sorted(event.timestamp for _, event in events))
+    names = {" ".join(filter(None, (event.name, "" if event.action == "secret_read" else event.target)))
+             for _, event in events}
+    # Sign-in evidence ends with the success, so that is the one whose first step is given.
+    step = _FIRST_STEP.get(events[-1][1].provider, "change its credentials")
+    return Detection(
+        RULES[rule_id], "account", account, len(events) if count is None else count, times, times[0], times[-1],
+        names=tuple(sorted(filter(None, names))[:8]),
+        environments=tuple(sorted({env for env, _ in events} - {""})),
+        hold=f"Marshal has no access to your accounts or servers. First step if this was not you: {step}",
+        sources=tuple(sorted({event.source for _, event in events} - {""})[:5]),
+    )
+
+
+def _detect_accounts(logged: list[tuple[str, LogEvent]]) -> list[Detection]:
+    """The rules for exported logs. Everything is per account; none of it is ever contained."""
+    seen: set[tuple[str, str]] = set()
+    events = []
+    for env, event in sorted(logged, key=lambda pair: pair[1].timestamp):
+        # One event is often delivered to several regions, trails or files.
+        if event.event_id:
+            if (event.provider, event.event_id) in seen:
+                continue
+            seen.add((event.provider, event.event_id))
+        events.append((env, event))
+
+    guessed, suspicious = _guessed(events)
+    times_of = {account: [at for at, _ in hits] for account, hits in suspicious.items()}
+    from_address: dict[str, list[float]] = {}
+    for hits in suspicious.values():
+        for at, address in hits:
+            if address:
+                from_address.setdefault(address, []).append(at)
+    for times in from_address.values():
+        times.sort()
+
+    def after_guess(event: LogEvent) -> bool:
+        for times in (times_of.get(event.principal_id, []), from_address.get(event.source, [])):
+            before = bisect_right(times, event.timestamp)
+            if before and event.timestamp - times[before - 1] <= _AFTER_GUESS_SECONDS:
+                return True
+        return False
+
+    by_rule: dict[tuple[str, str], list] = {}  # (rule, account) -> events
+    for pair in events:
+        event = pair[1]
+        action, account = event.action, event.principal_id
+        rules = []
+        if event.root and event.outcome == "success":
+            rules.append("root_used")
+        if action == "logging_off":
+            rules.append("logging_off")
+        elif action == "public":
+            rules.append("made_public")
+        elif action in ("admin", "key_for_other", "grant"):
+            if after_guess(event):
+                rules.append("access_after_guessed_password")
+            elif action != "grant":
+                rules.append("admin_granted")
+        elif action in ("denied", "secret_read", "delete") and not event.automatic:
+            rules.append(action)
+        for rule in rules:
+            by_rule.setdefault((rule, account), []).append(pair)
+
+    found = [
+        _account_detection("guessed_password", account, hits, count=len(hits) - 1)
+        for account, hits in guessed.items()
+    ]
+    for (rule_id, account), hits in by_rule.items():
+        count = None
+        if rule_id == "denied":
+            rule_id = "stolen_key_probing"
+            needed = RULES[rule_id].threshold
+            hits = _burst([p for p in hits if not p[1].console], lambda e: e.name,
+                          lambda held: len(held) >= needed and _several_services(held))
+            count = len({p[1].name for p in hits})
+        elif rule_id in ("secret_read", "delete"):
+            rule_id = "mass_secret_read" if rule_id == "secret_read" else "mass_deletion"
+            needed = RULES[rule_id].threshold
+
+            def item(event: LogEvent) -> str:
+                return event.target or event.event_id
+
+            hits = _burst(hits, item, lambda held: len(held) >= needed)
+            count = len({item(p[1]) for p in hits})
+        if hits:
+            found.append(_account_detection(rule_id, account, hits, count))
+    return found
 
 
 def _order(detection: Detection) -> tuple:
@@ -529,7 +800,9 @@ def defense_alerts(
     alerts = []
     for d in detections:
         action = did.get(_key(d))
-        if action is None:
+        if d.subject_kind == "account":
+            outcome = f"{d.hold}."
+        elif action is None:
             outcome = "Nothing was stopped."
         elif action.status == "not_contained":
             outcome = f"Not stopped: {action.reason}."
@@ -538,13 +811,17 @@ def defense_alerts(
         else:
             outcome = "Would be stopped (dry run)."
         # An environment-local MCP server name can repeat, so its alert key carries the environment.
-        subject = d.subject if d.subject_kind == "agent" else "/".join((*d.environments, d.subject))
+        subject = d.subject if d.subject_kind in ("agent", "account") else "/".join((*d.environments, d.subject))
+        seen = "" if d.subject_kind != "account" else " ".join(filter(None, (
+            f"Actions: {', '.join(d.names)}." if d.names else "",
+            f"From: {', '.join(d.sources)}." if d.sources else "",
+        )))
         alerts.append(Alert(
             key=f"defend:{d.subject_kind}:{d.rule.id}:{subject}",
             severity="critical" if d.rule.severity in ("high", "critical") else "warning",
             title=f"{d.subject_kind} {d.subject} {d.rule.title}",
             detail=" ".join(filter(None, [
-                f"{d.count} event(s).", _where(d), d.rule.why, f"What to do: {d.rule.what_to_do}",
+                f"{d.count} event(s).", seen, _where(d), d.rule.why, f"What to do: {d.rule.what_to_do}",
                 f"False alarm if: {d.rule.false_alarm}", outcome,
             ])),
             source="defend",
@@ -578,14 +855,17 @@ def render_defense_report(
     did = {_key(a.detection): a for a in actions}
     lines = [f"{len(detections)} finding(s).", ""]
     for d in detections:
+        tag = f"{d.rule.id}, OWASP {d.rule.owasp}" if d.rule.owasp else d.rule.id
         lines += [
-            f"[{d.rule.severity.upper()}] {d.subject_kind} {d.subject} {d.rule.title}  ({d.rule.id}, OWASP {d.rule.owasp})",
+            f"[{d.rule.severity.upper()}] {d.subject_kind} {d.subject} {d.rule.title}  ({tag})",
             f"  Seen: {d.count} event(s), {_clock(d.first_seen)} to {_clock(d.last_seen)}",
         ]
         if d.environments:
             lines.append(f"  {_where(d)}")
         if d.names:
-            lines.append(f"  Tools: {', '.join(d.names)}")
+            lines.append(f"  {'Actions' if d.subject_kind == 'account' else 'Tools'}: {', '.join(d.names)}")
+        if d.sources:
+            lines.append(f"  From: {', '.join(d.sources)}")
         if d.run_ids:
             lines.append(f"  Runs: {', '.join(d.run_ids)}")
         lines += [
@@ -594,7 +874,9 @@ def render_defense_report(
             f"  False alarm if: {d.rule.false_alarm}",
         ]
         action = did.get(_key(d))
-        if action is None:
+        if d.subject_kind == "account":
+            lines.append(f"  Not stopped: {d.hold}")
+        elif action is None:
             if d.hold:
                 lines.append(f"  Not stopped automatically: {d.hold}")
         elif action.status == "not_contained":

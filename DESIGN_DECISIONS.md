@@ -1366,3 +1366,12 @@ scenario.
 - **Generated policies redact credentials in results, not contact details.**
   Hiding customers' email addresses would break most support agents on day
   one, and people switch off what breaks things.
+
+## Exported logs (v0.29)
+
+- **Files, not cloud credentials.** A watcher that holds keys to every
+  account is the first thing worth stealing.
+- **Raw records are dropped while reading.** Request parameters contain
+  secrets; only the fields a rule uses are kept.
+- **An unread file is a problem, not a silence.** Otherwise a format change
+  at a vendor would look like a quiet week.

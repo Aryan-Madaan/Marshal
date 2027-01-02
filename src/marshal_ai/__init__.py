@@ -141,6 +141,7 @@ from marshal_ai.defend import (
     render_defense_report,
 )
 from marshal_ai.starter import check_policy_file, risk_tiers, starter_policy
+from marshal_ai.logs import LogEvent, LogRead, read_logs
 from marshal_ai.sinks import (
     ArchiveResult,
     ChainAnchor,
@@ -169,7 +170,7 @@ from marshal_ai.reports import (
 # used for `marshal_ai.otel` and `marshal_ai.integrations`: optional-
 # backend code stays out of the core namespace, reached one import away.
 
-__version__ = "0.28.0"
+__version__ = "0.29.0"
 
 __all__ = [
     "AuditableEvent",
@@ -354,4 +355,7 @@ __all__ = [
     "check_policy_file",
     "risk_tiers",
     "starter_policy",
+    "LogEvent",
+    "LogRead",
+    "read_logs",
 ]

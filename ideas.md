@@ -684,7 +684,7 @@ keeping each surface's scope maximally narrow.
   README lists every extension point; `tests/test_extending.py` exercises
   each one as a plug-in would.
 
-- **v0.19 to v0.28** are summarised in [`CHANGELOG.md`](./CHANGELOG.md), with
+- **v0.19 to v0.29** are summarised in [`CHANGELOG.md`](./CHANGELOG.md), with
   the reasoning in `DESIGN_DECISIONS.md`.
 
 ## Backlog — not started yet
