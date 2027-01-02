@@ -75,6 +75,14 @@ marshal-ai defend agents=audit.db aws=cloudtrail/ onprem=/var/log/auth.log    # 
 marshal-ai defend audit.db --quarantine quarantine.db --contain high    # and stop it
 ```
 
+**See your agents and add guardrails in the browser.** `marshal-ai ui` draws
+your agent system as a map, without running your code. It shows what is risky
+and which rules apply to each call, and adds a guardrail in a few clicks. You
+see the change line by line before it is saved. It runs on your computer only.
+→ [Guide](docs/builder.md)
+
+![The visual builder: a map of agents and tools beside a list of risks](docs/images/builder.png)
+
 **Using an AI coding tool?** Ask it to add Marshal, using
 [these steps](skills/add-marshal/SKILL.md). The rules stay your decision. See
 [what to check afterwards](docs/ai-assistants.md).
@@ -161,7 +169,8 @@ is tested against, and every known limit.
 - The package imports as `marshal_ai`, because `marshal` is a module in
   Python itself.
 
-Every feature has a runnable script in [`examples/`](examples/).
+The [examples](examples/README.md) are runnable scripts, grouped by what you want
+to do.
 [`DESIGN_DECISIONS.md`](./DESIGN_DECISIONS.md) explains why it is built this
 way, and [`ideas.md`](./ideas.md) lists what is next. Found a hole? Please
 [report it privately](./SECURITY.md#reporting-a-vulnerability).
@@ -560,14 +569,11 @@ For tools that read documentation from the web, there are
 Working on Marshal itself? The instructions are in
 [AGENTS.md](../AGENTS.md).
 
-<!-- workflow-commands: delete this section if the commands are not released -->
-## Commands with JSON output (being built)
+## Commands with JSON output
 
-`marshal-ai map`, `review`, `export` and `ui` are not in every version yet.
-`marshal-ai --help` shows whether yours has them. Where they exist, `--json`
+With `marshal-ai map`, `review`, `export` and `explain`, `--json`
 gives an AI tool one document to read. A fix that `review` suggests is still a
 rules change, so a person decides.
-<!-- /workflow-commands -->
 
 <!-- file: docs/policy-files.md -->
 
@@ -649,6 +655,10 @@ object, so anything that needs a real Python callable rather than data
 (a custom `SensitiveDataScanner`, an audit sink for `sensitive_data`
 findings, an `ApprovalHandler`) is composed around it in code. Register
 your own policy types with `register_builder`.
+
+To ask a person for, or refuse, particular tools whatever their risk tier,
+add `- {type: per_tool, require_approval: [send_email], deny: [drop_table]}` to
+`wrappers`. It can only make a rule stricter.
 
 It fails closed: an unknown key or type, a mistyped or missing param, a
 wrapper in the base slot, an unreadable file, or invalid YAML/JSON all
@@ -861,6 +871,8 @@ marshal.run_tool(
 
 To add a kind of rule, write a policy class and `register_builder` it
 ([extending](extending.md)); it then works in any layer.
+
+Runnable: [`examples/layered_rules_example.py`](../examples/layered_rules_example.py).
 
 <!-- file: docs/frameworks.md -->
 
@@ -1663,6 +1675,249 @@ walkthrough.
   attempts (see below) — timed, classified, and the original exception is
   always re-raised unchanged.
 
+<!-- file: docs/builder.md -->
+
+# The visual builder
+
+A map of your agents in the browser, where you can see what is risky and add a
+guardrail without writing code.
+
+[← Back to the README](../README.md) · [Layers of rules](layers.md) · [Policy files](policy-files.md)
+
+```bash
+pip install "marshal-ai[config]"     # [config] is needed to save YAML
+cd your-project
+marshal-ai ui                        # or: marshal-ai ui path/to/project
+```
+
+Your browser opens. Nothing of your project is run: the map is read from
+`marshal-workflow.json`, or from the code if there is no such file.
+
+![The map, with one tool open: what each set of rules says about it](images/builder.png)
+
+## What you can do
+
+- **See the whole loop.** Agents, tools, models, data, people and decisions,
+  left to right, one band per team. Find a step with `/`, move with the arrow
+  keys, open one with Enter. A large system opens with its teams closed.
+- **See what is risky.** The Risks list says what could happen, lights the path
+  on the map and offers a guardrail. No risks listed is not proof of safety.
+- **Ask what applies.** Click a step to see what each set of rules says, why it
+  applies, and any exception in place with its end date.
+- **Ask for someone.** Under "Who is asking?", pick an agent, what is true of
+  the person (`team:payments`) and a country. The map shows allowed, asks a
+  person or refused, by colour, mark and words.
+- **Add a guardrail.** Ask a person, refuse, limit how often, limit websites,
+  hide secrets, approved models, a daily budget, for everyone or for one agent,
+  team or country, and temporary exceptions.
+- **Edit the map.** Add, rename, connect and delete steps, with undo and redo.
+- **Save or export.** "Review and save" shows the change line by line first.
+  Export makes rules files, Python, TypeScript, Go or a CI check.
+- **Copy for your AI assistant.** The map, the risks, the files and commands as
+  text you can paste into Claude Code or a similar tool.
+
+## What saving does
+
+It rewrites only the files that change, keeps a copy of each (`.bak`), and
+refuses if a file was edited since you opened the page. Comments at the top of a
+rules file stay; comments further down are lost, and the page says so first. If
+the project has an audit trail, one entry records who saved and the old and new
+rules versions, not the rules.
+
+A limit on one tool, or a guardrail for one team or country, becomes its own
+[layer](layers.md). Layers combine to the strictest answer, so it can't loosen
+what was there. An exception is the only thing that does.
+
+## Who can reach it
+
+Only this computer. The printed address works once. Keep your terminal output
+private until you have opened it. It closes after an hour without use, or with
+Ctrl-C.
+
+| Option | What it does |
+|---|---|
+| `--read-only` | Look, ask and export on screen; write nothing |
+| `--no-open` | Print the address, don't open a browser |
+| `--port N` | A fixed port |
+| `--policy FILE` | A rules file other than the one in `marshal.yaml` or `policies.yaml` |
+| `--by NAME` | Your name for the audit trail |
+
+## Limits
+
+- The map is what discovery could read plus what you add. Check its notes.
+- Answers are for the rules as written. Limits count at run time, and rules
+  that need consent or a started agent (`data_protection`, `ai_act`) aren't judged.
+- The name in the audit entry is what you typed; it isn't verified.
+- The page needs a screen about 800 px wide or more to be comfortable.
+- Anyone who can already run programs as you can read or edit the files directly;
+  the builder doesn't protect against that.
+
+<!-- file: docs/workflow.md -->
+
+# See the whole agent system, then add guardrails
+
+A **map** shows what an agent system does: agents, tools, models, people,
+branches and loops. Marshal reads it from your code or your audit trail, says
+where it is dangerous, and writes the rules.
+
+[← Back to the README](../README.md) · [Layered rules](layers.md) · [Policy files](policy-files.md)
+
+```bash
+marshal-ai map . -o marshal-workflow.json        # reads the code; runs nothing
+marshal-ai review marshal-workflow.json --policy policies.yaml --fail-on high
+marshal-ai export rules -o .                     # or python, typescript, go, ci
+```
+
+Try it on [examples/workflow](../examples/workflow):
+
+```bash
+marshal-ai review examples/workflow/marshal-workflow.json \
+    --policy examples/workflow/policies.yaml
+```
+
+## For policy makers
+
+Read each risk from the top. It says what could happen, and the **How** line
+is the path through the system that makes it possible. Most risks offer a
+**fix**. Every fix only makes the rules stricter. The one exception is an
+exception: a temporary loosening with a name, a reason and an end date.
+
+Two things to check before you trust a map:
+
+1. **What each tool does.** Marshal guesses from the tool's name. Correct the
+   `traits` in the map: `reads_private`, `reads_outside`, `sends_out`,
+   `changes_things`, `irreversible`, `none` or `unsure`. A tool marked
+   `unsure` is treated as if it could do anything. Tools listed in
+   `marshal.yaml` use what you wrote there.
+2. **The notes.** They list what could not be read. A map is never proof that
+   nothing else exists.
+
+| Risk | What it means |
+|---|---|
+| Private data can be sent out | Outside text and private data can both reach a tool that sends, with nobody asked. |
+| Can't be undone, nobody asked | Deleting, paying or similar runs without a person. |
+| A loop with no limit | Steps can repeat without end. |
+| No rule names this tool | Rules don't mention it, or no layer applies to the agent. |
+| Work passed to wider powers | A weaker agent can ask a stronger one to act for it. |
+| Any model, or no spending limit | Nothing limits the model or the bill. |
+| Nobody has said what this tool does | Say what it does in the map. |
+| A temporary exception | Who loosened what, why, and until when. |
+
+"No risks found" means these checks found nothing. It does not mean the system
+is secure or meets any law.
+
+## Which rules apply
+
+```bash
+marshal-ai explain issue_refund --agent refund-bot --tier tool:issue_refund \
+    --jurisdiction US --policy examples/workflow/policies.yaml --json
+```
+
+`review` asks the real rules, layer by layer. When a call doesn't say where it
+is, every place your layers name is tried and the most permissive answer
+counts. From Python, `answers(workflow, rules, attributes=..., jurisdiction=...)`
+gives, for every call in the map, each layer, whether it applies and why, what
+it said, and the exceptions that cover it.
+
+Not judged, because a file can't show it: [grants](tools.md), emergency stops,
+shadow mode set at run time, consent (`data_protection`) and started AI Act
+uses. The risk tier is the tool's `tier` in the map; else `tool:<name>` when
+your rules are written that way; else `low`, which is what `ToolGuard` uses
+when your code passes none.
+
+## The map file
+
+```json
+{"version": 1, "name": "refunds",
+ "nodes": [
+   {"id": "bot", "kind": "agent", "label": "Refund agent", "agent": "refund-bot"},
+   {"id": "pay", "kind": "tool", "tool": "issue_refund", "traits": ["irreversible"]}],
+ "edges": [{"from": "bot", "to": "pay", "kind": "uses"}]}
+```
+
+- Node kinds: `start`, `end`, `agent`, `tool`, `model`, `data`, `person`, `decision`.
+- Edge kinds: `next` (default), `uses`, `hands_over`. Loops are normal.
+- Also allowed on a node: `tier`, `max_turns` (your code stops a loop there),
+  `source`, `x`, `y`.
+- Also allowed at the top: `groups`, `notes`, `frameworks`.
+- Unknown keys are errors. At most 2,000 nodes and 10,000 edges.
+
+## What is read from code
+
+Code is parsed, never imported or run. Only Python and MCP config files are
+read. TypeScript and other languages are noted as missing; draw those by hand
+or use `--from-trail`.
+
+| Built with | Read |
+|---|---|
+| LangGraph, LangChain | steps, arrows, branches, `ToolNode`, `interrupt`, prebuilt and supervisor agents |
+| OpenAI Agents SDK | agents, tools, handoffs, `as_tool`, approvals, `max_turns` |
+| CrewAI | agents, tasks, crew order, delegation, human input, simple flows |
+| Google ADK | agents, sub-agents, sequence, parallel and loop agents |
+| Microsoft Agent Framework, AutoGen | agents, tools, workflow edges, teams, handoffs |
+| Pydantic AI, LlamaIndex | agents, tools, handoffs, delegation |
+| Your own loop | `@tool` functions and tool lists given to a model API |
+| MCP config files | the servers; their tools are only known when they run |
+
+Lists built at run time, tools imported from packages, and names made by code
+can't be followed. They appear in the notes.
+
+`marshal-ai map --from-trail audit.db` adds what really ran and notes both
+differences: seen in the trail but not in the code, and the other way round.
+
+## Export
+
+| Target | You get |
+|---|---|
+| `rules` | `policies.yaml`, layer files, `marshal.yaml`. With no rules yet, a careful starting set. |
+| `python` | `marshal_rules.py` with `run_tool`, and your framework's hook when Marshal has one |
+| `typescript`, `go` | a thin wrapper over the [clients](../clients), and `service.yaml` for `marshal-ai serve` |
+| `ci` | a GitHub Actions check that reviews the map and attacks the rules |
+
+Read exported code before using it. Rules written by export don't keep the
+comments of your old files.
+
+## For AI coding tools
+
+Every command takes `--json` and prints one document with a `version` key.
+`review` exits 1 when `--fail-on` is met and 2 when it could not run.
+
+1. `marshal-ai map . --json`. Read `notes`; fix what is missing and set each
+   tool's `traits` from its code, not its name.
+2. `marshal-ai review map.json --policy policies.yaml --json`. Each risk has
+   `path`, `nodes` and `fix`.
+3. Apply a fix with `apply_change(read_rules("policies.yaml"), risk.fix)`.
+   Changes: `require_approval`, `block_tool`, `limit_calls`,
+   `add_model_allowlist`, `add_budget`, `add_exception`, `remove_exception`.
+   Never add an exception without a person's say.
+4. `marshal-ai export rules -o .`, then review again.
+
+## Add a framework or a target
+
+```python
+from marshal_ai.workflow import register_reader, register_exporter
+from marshal_ai.workflow.discovery import Reader
+from marshal_ai.workflow.export import Exporter
+
+class MyReader(Reader):
+    framework = "mine"
+    def read(self, source, out):          # source.tree is the parsed file
+        ...                               # out.agent(...), out.link(...), out.note(...)
+
+class MyTarget(Exporter):
+    target = "mine"
+    def export(self, data):               # data.workflow, data.rules, data.tiers
+        return {"mine.txt": "..."}
+
+register_reader(MyReader)
+register_exporter(MyTarget)
+```
+
+Names in a map come from strangers. In an exporter, write them only as quoted
+strings.
+
+Runnable: [`examples/workflow_map_example.py`](../examples/workflow_map_example.py).
+
 <!-- file: docs/gateway.md -->
 
 # Gateway: rules in front of any agent, no code changes
@@ -2133,6 +2388,8 @@ completed.
 
 A clean report is not proof of safety.
 
+Runnable: [`examples/installed_software_example.py`](../examples/installed_software_example.py).
+
 <!-- file: docs/terraform.md -->
 
 # Check a Terraform change before you apply it
@@ -2471,6 +2728,12 @@ See `marshal_ai/otel.py`'s docstring. `OpenTelemetryAuditSink` is write-only
 (`all_entries`/`tail`/`query` raise `NotImplementedError` — spans live in
 your tracing backend, not in this process).
 
+## Draw what happened
+
+`marshal-ai inventory audit.db` turns the audit trail into a Mermaid diagram of
+which agents used which tools, models and documents. GitHub and many editors
+draw it for you.
+
 <!-- file: docs/audit-and-compliance.md -->
 
 # Audit trail and compliance
@@ -2720,6 +2983,7 @@ definitions. These are the guarantees it is built and tested to keep.
 | A standing approval used for more than it was meant for | Grants are bound to one agent, tool and argument range, expire within 24 hours and have a use count; they never override a denial | `tests/test_grants.py` |
 | Forged or over-reaching decision-service clients | Per-client tokens stored as digests; the server config decides which agents a client may act as and every tool's tier | `tests/test_service.py` |
 | A hijacked agent that keeps trying | `detect` and `contain` quarantine the actor, with a cap, a never-list and a dry run by default | `tests/test_defend.py` |
+| Another website, or another program's page, driving the rules editor (`marshal-ai ui`) | Loopback only; exact `Host` and `Origin` checks; a one-time token swapped for a cookie plus a per-tab key; JSON-only `POST`; strict Content-Security-Policy; project text is never parsed as HTML; writes refuse links and paths outside the project | `tests/test_ui.py` |
 | A cloud, code-host or server account being taken over | `defend` reads exported logs for a short list of high-signal patterns; log content is treated as hostile (bounded, escaped, unforgeable by user name) | `tests/test_logs.py` |
 | Leaked keys, hidden instructions and exposed services in a project | `marshal-ai scan`, which runs nothing it finds and makes no network calls | `tests/test_scan.py` |
 

@@ -1,0 +1,26 @@
+# Company, EU and refund-team rules together. See docs/layers.md.
+# Check them against the map:  marshal-ai review marshal-workflow.json --policy policies.yaml
+version: 1
+
+layers:
+  - name: company
+    file: company.yaml
+
+  - name: eu
+    file: eu.yaml
+    applies_to: {jurisdictions: [EU]}      # also applies when a call doesn't say
+
+  - name: payments
+    file: payments.yaml
+    applies_to: {agents: [refund-bot]}
+    exceptions_allowed: true
+
+exceptions:
+  - id: refund-backlog
+    layer: payments
+    agent: refund-bot
+    tool: issue_refund
+    outcome: require_approval
+    approved_by: "head of payments"
+    reason: "January backlog"
+    expires: 2027-01-31

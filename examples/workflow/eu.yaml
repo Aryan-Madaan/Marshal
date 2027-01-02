@@ -1,0 +1,7 @@
+# EU matters only: it says what it cares about and allows the rest.
+version: 1
+tool_policy:
+  base:
+    type: allow_all
+  wrappers:
+    - {type: per_tool, require_approval: [send_reply]}

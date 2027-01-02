@@ -34,6 +34,13 @@ Marshal is in alpha: the API can change between versions.
   `marshal-ai serve` and never run a tool without a clear yes.
   `marshal-ai gateway mcp` and `gateway models` put your rules in front of an
   agent's tools and model calls with a settings change and no code.
+  `marshal-ai ui`: a local visual builder. It maps your agents, shows risks and
+  which rules apply, and adds guardrails, with a diff before saving and export
+  to rules, Python, TypeScript, Go or a CI check. The same from the command
+  line: `marshal-ai map`, `review` and `export`. New `per_tool` rule, and
+  `--json` on `explain`.
+  **Before you upgrade:** saving in the builder writes a new audit entry,
+  `policy_change`. Earlier versions can't read a trail that contains one.
   Made for AI coding tools: an `add-marshal` skill, `AGENTS.md` and
   `llms.txt`. `marshal-ai schema` prints a JSON Schema for policy files and
   `marshal.yaml`, so editors complete and check them. Errors for misspelled

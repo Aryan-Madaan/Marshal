@@ -19,7 +19,6 @@ from marshal_ai import (
     Document,
     InMemoryAuditSink,
     ModelCallDenied,
-    ModelCandidate,
     ModelGuard,
     Principal,
     RedactingToolPolicy,

@@ -525,9 +525,9 @@ def _ask_hosts(current: "list[str]") -> "list[str]":
 # --------------------------------------------------------------------------
 
 
-def _stage(text: str, suffix: str) -> str:
+def _stage(text: str, suffix: str, folder: str = "") -> str:
     """`text` in a new file beside its destination, so putting it in place is one step."""
-    path = f".marshal-new-{secrets.token_hex(8)}{suffix}"
+    path = os.path.join(folder, f".marshal-new-{secrets.token_hex(8)}{suffix}")
     with open(path, "x", encoding="utf-8") as file:
         file.write(text)
     return path

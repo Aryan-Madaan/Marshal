@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Marshal</title>
+<link rel="stylesheet" href="app.css">
+<link rel="icon" href="data:,">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1><span class="brand">Marshal</span> <span id="project"></span></h1>
+  <input id="search" type="search" placeholder="Find a step ( / )" aria-label="Find a step">
+  <form id="ask" aria-label="Who is asking?">
+    <span class="ask-title">Who is asking?</span>
+    <select id="ask-agent" aria-label="Agent"></select>
+    <input id="ask-attributes" list="attributes" placeholder="Person, team:x" aria-label="What is true of the person, such as team:payments or region:eu">
+    <datalist id="attributes"></datalist>
+    <input id="ask-country" list="countries" placeholder="Country" aria-label="Country whose law applies">
+    <datalist id="countries"></datalist>
+    <button id="ask-clear" type="button" hidden>Clear</button>
+  </form>
+  <div class="actions">
+    <button id="assistant" type="button">Copy for your AI assistant</button>
+    <button id="export" type="button">Export</button>
+    <span id="save-state" role="status"></span>
+    <button id="save" type="button" class="primary">Review and save</button>
+  </div>
+</header>
+<main>
+  <nav id="side" aria-label="Risks, rules, steps and notes"></nav>
+  <section id="stage" aria-label="Map of the agent system">
+    <svg id="map" role="group" aria-label="Map. Arrow keys move between steps, Enter opens one."></svg>
+    <div id="banner"></div>
+    <div id="empty" hidden></div>
+    <div class="tools">
+      <button id="undo" type="button">Undo</button>
+      <button id="redo" type="button">Redo</button>
+      <button id="add-step" type="button">Add step</button>
+      <button id="close-groups" type="button">Open or close teams</button>
+      <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+      <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+      <button id="fit" type="button">Fit</button>
+    </div>
+    <ul class="legend" aria-label="Key">
+      <li><span class="key allow"></span>Allowed</li>
+      <li><span class="key hold"></span>Asks a person</li>
+      <li><span class="key stop">✕</span>Refused</li>
+    </ul>
+  </section>
+  <aside id="panel" aria-label="About the chosen step" hidden></aside>
+</main>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>

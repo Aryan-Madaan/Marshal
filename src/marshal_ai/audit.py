@@ -117,6 +117,27 @@ class AuditEntry:
 register_entry_type("retrieval", AuditEntry)
 
 
+@dataclass(frozen=True)
+class PolicyChangeEntry:
+    """Someone changed the rules files. `principal_id` is the person's name as
+    they gave it (not verified); the versions are `LoadedPolicies.version`
+    before and after. The rules themselves are not stored."""
+
+    timestamp: float
+    principal_id: str
+    old_version: Optional[str]
+    policy_version: Optional[str]
+    on_behalf_of: list[str] = field(default_factory=list)
+    run_id: Optional[str] = field(default_factory=current_run_id)
+    parent_run_id: Optional[str] = field(default_factory=current_parent_run_id)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"kind": "policy_change", **asdict(self)}
+
+
+register_entry_type("policy_change", PolicyChangeEntry)
+
+
 def is_denied(entry: AuditableEvent) -> bool:
     """Duck-typed denial check shared by `AuditSink.query(denied_only=True)`
     and `marshal_ai.cli` — one definition of "was this a denial" so the two

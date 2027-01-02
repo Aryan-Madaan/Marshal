@@ -77,6 +77,10 @@ object, so anything that needs a real Python callable rather than data
 findings, an `ApprovalHandler`) is composed around it in code. Register
 your own policy types with `register_builder`.
 
+To ask a person for, or refuse, particular tools whatever their risk tier,
+add `- {type: per_tool, require_approval: [send_email], deny: [drop_table]}` to
+`wrappers`. It can only make a rule stricter.
+
 It fails closed: an unknown key or type, a mistyped or missing param, a
 wrapper in the base slot, an unreadable file, or invalid YAML/JSON all
 raise `PolicyConfigError` naming the exact path (e.g.

@@ -77,11 +77,8 @@ For tools that read documentation from the web, there are
 Working on Marshal itself? The instructions are in
 [AGENTS.md](../AGENTS.md).
 
-<!-- workflow-commands: delete this section if the commands are not released -->
-## Commands with JSON output (being built)
+## Commands with JSON output
 
-`marshal-ai map`, `review`, `export` and `ui` are not in every version yet.
-`marshal-ai --help` shows whether yours has them. Where they exist, `--json`
+With `marshal-ai map`, `review`, `export` and `explain`, `--json`
 gives an AI tool one document to read. A fix that `review` suggests is still a
 rules change, so a person decides.
-<!-- /workflow-commands -->

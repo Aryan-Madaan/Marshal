@@ -110,6 +110,8 @@ _TYPES: "dict[str, dict[str, dict[str, _Type]]]" = {
             "runaway_agent": ("Stop a loop of identical or failing calls.",
                               {"identical_call_threshold": _INT, **_WINDOW, "failed_call_threshold": _INT,
                                "name": _NAME}, ("identical_call_threshold", "window_seconds")),
+            "per_tool": ("Ask a person for, or refuse, tools by name.",
+                         {"require_approval": _STRINGS, "deny": _STRINGS}, ()),
             "jurisdictional_risk_tier": ("Other outcomes in some countries.",
                                          {"overrides_by_jurisdiction": _map(_map(_OUTCOME))},
                                          ("overrides_by_jurisdiction",)),

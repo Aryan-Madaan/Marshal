@@ -31,3 +31,5 @@ completed.
 - It looks only at the computer it runs on. It doesn't log in to your cloud.
 
 A clean report is not proof of safety.
+
+Runnable: [`examples/installed_software_example.py`](../examples/installed_software_example.py).

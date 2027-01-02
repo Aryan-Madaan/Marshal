@@ -22,6 +22,8 @@ SECTIONS = {
         "docs/frameworks.md": "LangChain, OpenAI Agents, Claude Agent SDK, ADK and other languages",
         "docs/tools.md": "Tool calls: approvals, limits, results, MCP, emergency stop",
         "docs/models.md": "Which models, budgets, limits and fallbacks",
+        "docs/builder.md": "The visual builder: see agents as a map and add guardrails",
+        "docs/workflow.md": "The same map, review and export from the command line",
         "docs/gateway.md": "Put Marshal in front of an agent's tools and models with no code",
         "docs/retrieval.md": "What an agent may read from your documents",
         "docs/extending.md": "Your own rules, stores, approvals and alerts",
@@ -43,6 +45,7 @@ SECTIONS = {
         "docs/eu-ai-act.md": "EU AI Act checks",
     },
     "Optional": {
+        "examples/README.md": "Every runnable example, by topic",
         "AGENTS.md": "For changing Marshal itself",
         "DESIGN_DECISIONS.md": "Why it is built this way",
         "clients/CONTRACT.md": "What a client in another language must do",

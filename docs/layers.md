@@ -126,3 +126,5 @@ marshal.run_tool(
 
 To add a kind of rule, write a policy class and `register_builder` it
 ([extending](extending.md)); it then works in any layer.
+
+Runnable: [`examples/layered_rules_example.py`](../examples/layered_rules_example.py).

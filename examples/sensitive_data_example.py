@@ -16,7 +16,6 @@ Run: python examples/sensitive_data_example.py
 
 import marshal_ai.integrations as marshal_integrations
 from marshal_ai import (
-    AllowAllTools,
     AllowlistModelPolicy,
     AttributePolicy,
     Document,

@@ -1,0 +1,9 @@
+# The refund agent. Owned by the payments team. Money going back is refused
+# here; the exception in policies.yaml turns that into "ask a person" for January.
+version: 1
+tool_policy:
+  base:
+    type: risk_tier
+    default: allow
+    tiers:
+      "tool:issue_refund": deny

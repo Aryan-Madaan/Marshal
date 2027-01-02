@@ -67,6 +67,14 @@ marshal-ai defend agents=audit.db aws=cloudtrail/ onprem=/var/log/auth.log    # 
 marshal-ai defend audit.db --quarantine quarantine.db --contain high    # and stop it
 ```
 
+**See your agents and add guardrails in the browser.** `marshal-ai ui` draws
+your agent system as a map, without running your code. It shows what is risky
+and which rules apply to each call, and adds a guardrail in a few clicks. You
+see the change line by line before it is saved. It runs on your computer only.
+→ [Guide](docs/builder.md)
+
+![The visual builder: a map of agents and tools beside a list of risks](docs/images/builder.png)
+
 **Using an AI coding tool?** Ask it to add Marshal, using
 [these steps](skills/add-marshal/SKILL.md). The rules stay your decision. See
 [what to check afterwards](docs/ai-assistants.md).
@@ -153,7 +161,8 @@ is tested against, and every known limit.
 - The package imports as `marshal_ai`, because `marshal` is a module in
   Python itself.
 
-Every feature has a runnable script in [`examples/`](examples/).
+The [examples](examples/README.md) are runnable scripts, grouped by what you want
+to do.
 [`DESIGN_DECISIONS.md`](./DESIGN_DECISIONS.md) explains why it is built this
 way, and [`ideas.md`](./ideas.md) lists what is next. Found a hole? Please
 [report it privately](./SECURITY.md#reporting-a-vulnerability).

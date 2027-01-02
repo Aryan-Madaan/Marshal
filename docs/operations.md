@@ -153,3 +153,9 @@ kept alongside, since those conventions are still in Development status.
 See `marshal_ai/otel.py`'s docstring. `OpenTelemetryAuditSink` is write-only
 (`all_entries`/`tail`/`query` raise `NotImplementedError` — spans live in
 your tracing backend, not in this process).
+
+## Draw what happened
+
+`marshal-ai inventory audit.db` turns the audit trail into a Mermaid diagram of
+which agents used which tools, models and documents. GitHub and many editors
+draw it for you.

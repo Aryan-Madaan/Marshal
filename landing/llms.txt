@@ -17,6 +17,8 @@
 - [docs/frameworks.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/frameworks.md): LangChain, OpenAI Agents, Claude Agent SDK, ADK and other languages
 - [docs/tools.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/tools.md): Tool calls: approvals, limits, results, MCP, emergency stop
 - [docs/models.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/models.md): Which models, budgets, limits and fallbacks
+- [docs/builder.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/builder.md): The visual builder: see agents as a map and add guardrails
+- [docs/workflow.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/workflow.md): The same map, review and export from the command line
 - [docs/gateway.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/gateway.md): Put Marshal in front of an agent's tools and models with no code
 - [docs/retrieval.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/retrieval.md): What an agent may read from your documents
 - [docs/extending.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/extending.md): Your own rules, stores, approvals and alerts
@@ -41,6 +43,7 @@
 
 ## Optional
 
+- [examples/README.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/examples/README.md): Every runnable example, by topic
 - [AGENTS.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/AGENTS.md): For changing Marshal itself
 - [DESIGN_DECISIONS.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/DESIGN_DECISIONS.md): Why it is built this way
 - [clients/CONTRACT.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/clients/CONTRACT.md): What a client in another language must do

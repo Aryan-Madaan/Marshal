@@ -37,6 +37,9 @@ Usage:
     marshal-ai serve policies.yaml --clients service.yaml --audit audit.db --approvals approvals.db
     marshal-ai scan .                           # security check of an agent project
     marshal-ai plan plan.json --fail-on high    # what a Terraform change would do, before apply
+    marshal-ai map . -o marshal-workflow.json   # the agent system in this folder, without running it
+    marshal-ai review marshal-workflow.json --policy policies.yaml --fail-on high
+    marshal-ai export python -o out             # or typescript, go, rules, ci
 
 `health`, `inventory`, `replay` and `defend` read a JSONLAuditSink file or a
 SQLiteAuditSink database (`.db`/`.sqlite`); `defend` also reads exported
@@ -61,7 +64,7 @@ import sqlite3
 import sys
 import time
 from contextlib import closing
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -100,6 +103,8 @@ def _summarize(entry: AuditableEvent) -> str:
         return f'{data["gateway"]}: {data["action"]} {data["what"]} — {data["reason"]}'
     if kind == "mcp_tool_definition":
         return f'{data["server_id"]}/{data["tool_name"]}: {data["status"]} -> {data["action"]}'
+    if kind == "policy_change":
+        return f'rules {data["old_version"] or "-"} -> {data["policy_version"] or "-"}'
     if kind == "incident":
         return f'{data["incident_id"]} [{data["category"]}] {data["title"]}'
     return str(data)
@@ -690,9 +695,121 @@ def cmd_explain(args: argparse.Namespace) -> None:
         lines.append(f"  {args.name} is not a tool in {found}{did_you_mean(args.name, settings['tools'])}")
     if not any(a.applies for a in answers):
         lines.append("  No rules apply to this call, so it is refused.")
+    if args.json:
+        print(json.dumps({
+            "version": 1, "name": args.name, "agent": args.agent, "kind": "model" if args.model else "tool",
+            "outcome": "deny" if stop is not None else final.outcome,
+            "stopped": stop.reason if stop is not None else None,
+            "layers": [asdict(a) for a in answers], "rules_version": loaded.version,
+        }, indent=2))
+        return
     lines += ["", f"Rules version {loaded.version}. Checked with no arguments and unused limits: a real call can",
               "still be refused for what it contains or for how many came before it."]
     print("\n".join(_terminal_safe(line) for line in lines))
+
+
+def _default_policy(given: Optional[str]) -> Optional[str]:
+    """The rules file named, else the one `marshal.yaml` points to, else policies.yaml here."""
+    from marshal_ai.setup_guide import find_settings, load_settings
+
+    if given:
+        return given
+    found = find_settings()
+    if found and (policy := load_settings(found)["policy"]):
+        return policy
+    return "policies.yaml" if os.path.isfile("policies.yaml") else None
+
+
+def _workflow_or_here(path: Optional[str]):
+    from marshal_ai.workflow import discover, load_workflow
+
+    if path:
+        return load_workflow(path)
+    return load_workflow("marshal-workflow.json") if os.path.isfile("marshal-workflow.json") else discover(".")
+
+
+def _document(**values: object) -> None:
+    print(json.dumps({"version": 1, **values}, indent=2))
+
+
+def cmd_map(args: argparse.Namespace) -> None:
+    from marshal_ai.workflow import discover, from_trail, merge_trail
+    from marshal_ai.workflow.export.base import Export
+
+    workflow = discover(args.folder)
+    if args.from_trail:
+        workflow = merge_trail(workflow, from_trail(_existing_sink(args.from_trail).query()))
+    data = workflow.to_dict()
+    if args.output:
+        target = Path(args.output)
+        _write_files(str(target.parent), {target.name: json.dumps(data, indent=2) + "\n"}, args.force)
+    if args.json:
+        print(json.dumps(data, indent=2))
+        return
+    count = {kind: sum(n.kind == kind for n in workflow.nodes) for kind in ("agent", "tool", "model", "person")}
+    lines = [f"Found {count['agent']} agent(s), {count['tool']} tool(s), {count['model']} model(s) and "
+             f"{count['person']} step(s) where a person is asked."]
+    for name, traits in Export(workflow, None, {}).tools.items():
+        lines.append(f"  tool {name}: {', '.join(traits)}")
+    if workflow.notes:
+        lines += ["", "The map may be incomplete:", *(f"  - {note}" for note in workflow.notes)]
+    lines += ["", f"Written to {args.output}. Next: marshal-ai review {args.output}" if args.output
+              else "To keep it: marshal-ai map -o marshal-workflow.json"]
+    print("\n".join(_terminal_safe(line) for line in lines))
+
+
+def cmd_review(args: argparse.Namespace) -> None:
+    from marshal_ai.workflow import review
+    from marshal_ai.workflow.review import SEVERITIES
+
+    workflow = _workflow_or_here(args.map)
+    policy = _default_policy(args.policy)
+    risks = review(workflow, policy)
+    if args.json:
+        _document(policy=policy, risks=[r.to_dict() for r in risks], notes=list(workflow.notes))
+    else:
+        lines = [f"Judged against: {policy}" if policy else "No rules file, so everything is treated as allowed."]
+        for risk in risks:
+            lines += ["", f"[{risk.severity.upper()}] {risk.title}", f"  {risk.why}"]
+            if risk.path:
+                lines.append("  How: " + ", ".join(f"{e['from']} -> {e['to']}" for e in risk.path))
+            if risk.fix:
+                lines.append(f"  Fix: {json.dumps(risk.fix)}")
+        lines += ["", f"{len(risks)} risk(s) found." if risks else
+                  "These checks found nothing. That does not mean the system is secure."]
+        print("\n".join(_terminal_safe(line) for line in lines))
+    if args.fail_on and any(SEVERITIES.index(r.severity) <= SEVERITIES.index(args.fail_on) for r in risks):
+        raise SystemExit(1)
+
+
+def _write_files(folder: str, files: dict[str, str], force: bool) -> None:
+    """All or nothing, and never over a file or through a link without --force."""
+    root = Path(folder).resolve()
+    paths = {name: root / name for name in files}
+    if not force and (there := [name for name, path in paths.items() if os.path.lexists(path)]):
+        raise SystemExit(_terminal_safe(f"not overwriting: {', '.join(there)} (use --force, or -o another folder)"))
+    for name, path in paths.items():
+        if path.is_symlink() or not path.parent.resolve().is_relative_to(root):
+            raise SystemExit(_terminal_safe(f"{name}: a link, so it is not written through"))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(files[name], encoding="utf-8")
+
+
+def cmd_export(args: argparse.Namespace) -> None:
+    from marshal_ai.workflow import export
+
+    files = export(_workflow_or_here(args.map), _default_policy(args.policy), args.target)
+    if args.output:
+        _write_files(args.output, files, args.force)
+    if args.json:
+        _document(files=files)
+    elif args.output:
+        print(_terminal_safe(f"Wrote {', '.join(files)} in {args.output}"))
+    else:
+        for name, text in files.items():
+            print(_terminal_safe(f"----- {name}"))
+            for line in text.split("\n"):
+                print("\t".join(_terminal_safe(part) for part in line.split("\t")))
 
 
 def _load_principals(path: str):
@@ -902,6 +1019,16 @@ def cmd_init(args: argparse.Namespace) -> None:
         raise SystemExit(status)
 
 
+def cmd_ui(args: argparse.Namespace) -> None:
+    from marshal_ai.ui.server import run
+
+    try:
+        run(args.folder, policy=args.policy, port=args.port, read_only=args.read_only,
+            open_browser=not args.no_open, by=args.by)
+    except (ValueError, OSError) as exc:
+        raise SystemExit(_terminal_safe(str(exc)))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="marshal-ai", formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -1079,7 +1206,33 @@ def build_parser() -> argparse.ArgumentParser:
     e_parser.add_argument("--tier", help="The tool's risk tier (default: from marshal.yaml, else low)")
     e_parser.add_argument("--model", action="store_true", help="NAME is a model, not a tool")
     e_parser.add_argument("--policy", help="Rules file (default: the one in marshal.yaml)")
+    e_parser.add_argument("--json", action="store_true", help="Machine-readable output")
     e_parser.set_defaults(func=cmd_explain)
+
+    map_parser = subparsers.add_parser("map", help="Draw the agent system in a folder, without running it")
+    map_parser.add_argument("folder", nargs="?", default=".", help="Project folder (default: here)")
+    map_parser.add_argument("--from-trail", metavar="AUDIT", help="Also add what an audit trail shows really ran")
+    map_parser.add_argument("-o", "--output", help="Write the map here, such as marshal-workflow.json")
+    map_parser.add_argument("--force", action="store_true", help="Overwrite an existing file")
+    map_parser.add_argument("--json", action="store_true", help="Machine-readable output")
+    map_parser.set_defaults(func=cmd_map)
+
+    rv_parser = subparsers.add_parser("review", help="What is dangerous in an agent system, judged against your rules")
+    rv_parser.add_argument("map", nargs="?", help="A map file (default: marshal-workflow.json, else this folder)")
+    rv_parser.add_argument("--policy", help="Rules file (default: the one in marshal.yaml, else policies.yaml)")
+    rv_parser.add_argument("--fail-on", choices=["critical", "high", "medium", "low"],
+                           help="Exit 1 if anything this serious is found (for CI)")
+    rv_parser.add_argument("--json", action="store_true", help="Machine-readable output")
+    rv_parser.set_defaults(func=cmd_review)
+
+    x_parser = subparsers.add_parser("export", help="Rules and starter code from a map")
+    x_parser.add_argument("target", choices=["rules", "python", "typescript", "go", "ci"])
+    x_parser.add_argument("--map", help="A map file (default: marshal-workflow.json, else this folder)")
+    x_parser.add_argument("--policy", help="Rules file (default: the one in marshal.yaml, else policies.yaml)")
+    x_parser.add_argument("-o", "--output", help="Folder to write into (default: print)")
+    x_parser.add_argument("--force", action="store_true", help="Overwrite existing files")
+    x_parser.add_argument("--json", action="store_true", help="Machine-readable output")
+    x_parser.set_defaults(func=cmd_export)
 
     p_parser = subparsers.add_parser("replay", help="What a changed policy file would do to recorded traffic")
     p_parser.add_argument("path", help="audit.jsonl or audit.db")
@@ -1170,6 +1323,15 @@ def build_parser() -> argparse.ArgumentParser:
                              help="Exit 1 if anything this serious is found (for CI)")
     plan_parser.set_defaults(func=cmd_plan)
 
+    ui_parser = subparsers.add_parser("ui", help="See your agents on a map and add guardrails, in the browser")
+    ui_parser.add_argument("folder", nargs="?", default=".", help="The project folder (default: this one)")
+    ui_parser.add_argument("--policy", help="Rules file inside that folder (default: from marshal.yaml, else policies.yaml)")
+    ui_parser.add_argument("--port", type=int, default=0, help="Port on this computer (default: any free one)")
+    ui_parser.add_argument("--read-only", action="store_true", help="Look only: nothing can be written")
+    ui_parser.add_argument("--no-open", action="store_true", help="Print the address instead of opening a browser")
+    ui_parser.add_argument("--by", help="Your name, recorded in the audit trail when you save")
+    ui_parser.set_defaults(func=cmd_ui)
+
     return parser
 
 
@@ -1190,6 +1352,17 @@ def main(argv: list[str] | None = None) -> None:
             apply_settings(args)
         except PolicyConfigError as exc:
             _cannot_run(" ".join(str(exc).split()))
+    if args.command in ("map", "review", "export"):
+        from marshal_ai.config import PolicyConfigError
+        from marshal_ai.workflow import WorkflowError
+
+        try:
+            args.func(args)
+        except (WorkflowError, PolicyConfigError, OSError) as exc:
+            # Exit 2: the check did not run, which is not the same as finding something.
+            print(_terminal_safe(" ".join(str(exc).split())), file=sys.stderr)
+            raise SystemExit(2) from exc
+        return
     args.func(args)
 
 

@@ -112,6 +112,8 @@ tool_policy (`marshal_ai.tools`):
     `AIActModelPolicy`: no params; the uses come from the top-level `ai_act`
     section (`marshal_ai.ai_act`, examples/eu_ai_act.yaml). Every tool or
     model policy in such a file needs the wrapper.
+  - `per_tool` (wrapper) -> `PerToolPolicy`: `require_approval` and `deny`
+    (lists of tool names). Only tightens.
   - `jurisdictional_risk_tier` (wrapper) -> `JurisdictionalRiskTierPolicy`:
     `overrides_by_jurisdiction` (dict[str, dict[str, str]]).
   - `sensitive_data` (wrapper) -> `SensitiveDataToolPolicy`:
@@ -266,6 +268,7 @@ from marshal_ai.tools import (
     AllowAllTools,
     ArgumentRedaction,
     JurisdictionalRiskTierPolicy,
+    PerToolPolicy,
     RateLimitPolicy,
     RedactingToolPolicy,
     ResultSizePolicy,
@@ -638,6 +641,13 @@ def _build_jurisdictional_risk_tier_policy(params: dict[str, Any], base: ToolPol
     return JurisdictionalRiskTierPolicy(base=base, overrides_by_jurisdiction=overrides)
 
 
+def _build_per_tool_policy(params: dict[str, Any], base: ToolPolicy) -> ToolPolicy:
+    ask = _label_list(params.pop("require_approval", []), "'require_approval'")
+    refuse = _label_list(params.pop("deny", []), "'deny'")
+    _reject_unknown(params)
+    return PerToolPolicy(base, require_approval=ask, deny=refuse)
+
+
 def _build_egress_policy(params: dict[str, Any], base: ToolPolicy) -> ToolPolicy:
     hosts = _as_list(_require(params, "allowed_hosts"), "'allowed_hosts'")
     on_violation = _as_str(params.pop("on_violation", "deny"), "'on_violation'")
@@ -804,6 +814,7 @@ register_builder("tool", "jurisdictional_risk_tier", "wrapper", _build_jurisdict
 register_builder("tool", "sensitive_data", "wrapper", _build_sensitive_data_tool_policy)
 register_builder("tool", "result_size", "wrapper", _build_result_size_policy)
 register_builder("tool", "egress", "wrapper", _build_egress_policy)
+register_builder("tool", "per_tool", "wrapper", _build_per_tool_policy)
 register_builder("tool", "lethal_trifecta", "wrapper", _build_lethal_trifecta_policy)
 register_builder("tool", "circuit_breaker", "wrapper", _build_tool_circuit_breaker_policy)
 

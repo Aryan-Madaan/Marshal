@@ -1,0 +1,23 @@
+# Everyone, always. Owned by the security team.
+version: 1
+tool_policy:
+  base:
+    type: risk_tier
+    default: deny
+    tiers:
+      "tool:read_email": allow
+      "tool:lookup_order": allow
+      "tool:add_note": allow
+      "tool:send_reply": allow
+      "tool:issue_refund": allow
+  wrappers:
+    - {type: egress, allowed_hosts: ["ourshop.example", "*.ourshop.example"]}
+    - {type: sensitive_data, scan_results: credentials}
+    - {type: rate_limit, max_calls: 60, window_seconds: 60}
+model_policy:
+  base:
+    type: allowlist
+    routes:
+      chat: [{model: chat-eu}]
+  wrappers:
+    - {type: budget, pricing: {chat-eu: [0.001, 0.002]}, limit_usd: 5, period: day, enforce_estimates: true}

@@ -58,6 +58,24 @@ class RiskTierPolicy(ToolPolicy):
 _OUTCOME_SEVERITY = {"allow": 0, "require_approval": 1, "deny": 2}
 
 
+class PerToolPolicy(ToolPolicyWrapper):
+    """Asks a person for, or refuses, tools named one by one, whatever their
+    risk tier. Only tightens what it wraps."""
+
+    def __init__(self, base: ToolPolicy, require_approval: Iterable[str] = (), deny: Iterable[str] = ()) -> None:
+        super().__init__(base)
+        self._ask = frozenset(require_approval)
+        self._deny = frozenset(deny)
+
+    def evaluate(self, request: ToolCallRequest) -> ToolDecision:
+        decision = self._base.evaluate(request)
+        outcome = "deny" if request.tool_name in self._deny else (
+            "require_approval" if request.tool_name in self._ask else "allow")
+        if _OUTCOME_SEVERITY[outcome] > _OUTCOME_SEVERITY.get(decision.outcome, 2):
+            return ToolDecision(outcome, f"{request.tool_name!r} is listed under {outcome!r} by name")
+        return decision
+
+
 class JurisdictionalRiskTierPolicy(ToolPolicyWrapper):
     """Wraps another `ToolPolicy`, keeping its decision unchanged unless
     the request's jurisdiction requires *more* oversight than the base

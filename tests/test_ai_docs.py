@@ -216,3 +216,19 @@ def test_llms_index_lists_every_guide():
     listed = {path for files in _llms().SECTIONS.values() for path in files}
     assert {f"docs/{p.name}" for p in (ROOT / "docs").glob("*.md")} <= listed
     assert all((ROOT / path).is_file() for path in listed)
+
+
+def test_every_example_is_listed_and_every_command_has_a_guide():
+    """So a release can't add a feature and leave its example or guide behind."""
+    import argparse
+
+    from marshal_ai.cli import build_parser
+
+    index = (ROOT / "examples" / "README.md").read_text(encoding="utf-8")
+    listed = set(re.findall(r"\]\(([\w]+\.(?:py|yaml))\)", index))
+    there = {p.name for p in (ROOT / "examples").iterdir() if p.suffix in (".py", ".yaml")}
+    assert listed == there
+
+    guides = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "docs").glob("*.md"))
+    subparsers = next(a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+    assert [c for c in subparsers.choices if not re.search(rf"marshal-ai {re.escape(c)}\b", guides)] == []
