@@ -25,6 +25,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
+from marshal_ai.integrations._network import PASS
+
 
 @dataclass
 class Chunk:
@@ -278,6 +280,7 @@ def relay(inner: Any, account: StreamAccount):
         account.start = time.monotonic()
     try:
         while True:
+            token = PASS.set(True)  # google sends its request at the first read
             try:
                 chunk = next(inner)
             except StopIteration:
@@ -285,6 +288,8 @@ def relay(inner: Any, account: StreamAccount):
             except Exception as exc:
                 account.finish(exc)
                 raise
+            finally:
+                PASS.reset(token)
             if account.see(chunk):
                 yield chunk
         account.finish()
@@ -298,6 +303,7 @@ async def arelay(inner: Any, account: StreamAccount):
         account.start = time.monotonic()
     try:
         while True:
+            token = PASS.set(True)
             try:
                 chunk = await inner.__anext__()
             except StopAsyncIteration:
@@ -305,6 +311,8 @@ async def arelay(inner: Any, account: StreamAccount):
             except Exception as exc:
                 account.finish(exc)
                 raise
+            finally:
+                PASS.reset(token)
             if account.see(chunk):
                 yield chunk
         account.finish()

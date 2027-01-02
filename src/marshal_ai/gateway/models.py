@@ -43,6 +43,7 @@ from marshal_ai.gateway._providers import (
     provider_for,
     said,
 )
+from marshal_ai.integrations._network import PASS
 from marshal_ai.models import ModelCallDenied
 from marshal_ai.sensitive import DEFAULT_BLOCK_DETECTORS, DEFAULT_DETECTORS, SensitiveDataScanner, write_finding
 from marshal_ai.service import _Handler, _Refused, _Server
@@ -395,12 +396,16 @@ class ModelGateway:
         started = time.monotonic()
         try:
             connection = upstream.connect()
+            # This request has been judged: enable() in the same process mustn't refuse it.
+            judged = PASS.set(True)
             try:
                 connection.request(handler.command, target, body=call.body, headers=headers)
                 reply = connection.getresponse()
             except BaseException:
                 connection.close()
                 raise
+            finally:
+                PASS.reset(judged)
         except (OSError, http.client.HTTPException) as exc:
             error = "timeout" if isinstance(exc, TimeoutError) else "connection_error"
             self._outcome(call, started, error)

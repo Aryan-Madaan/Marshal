@@ -66,6 +66,7 @@ from marshal_ai.integrations import (
     _scan_prompt_or_raise,
 )
 from marshal_ai.integrations._governor import ToolGovernor
+from marshal_ai.integrations._litellm_library import PROXY_JUDGED, reads_only
 from marshal_ai.models import ModelCallDenied, ModelGuard
 from marshal_ai.policy import Principal
 from marshal_ai.sensitive import DEFAULT_BLOCK_DETECTORS, SensitiveDataScanner
@@ -78,17 +79,6 @@ _UNCHECKABLE = frozenset(
         "create_batch", "create_file", "create_fine_tuning_job", "create_eval", "create_run", "vector_store_file_create",
     )
 )
-# Call types that only read, cancel or delete what already exists, so they name no model.
-_READS = ("get_", "list_", "retrieve_", "cancel_", "delete_", "file_retrieve", "file_content", "file_delete",
-          "file_list", "video_status", "video_content", "video_list", "video_get_", "vector_store_retrieve",
-          "vector_store_list", "vector_store_delete", "vector_store_file_retrieve", "vector_store_file_list",
-          "vector_store_file_content", "vector_store_file_delete")
-
-
-def _reads_only(call_type: str) -> bool:
-    return call_type.startswith(_READS) or call_type.removeprefix("a").startswith(_READS)
-
-
 def _prompt_text(data: dict) -> str:
     return "\n".join(filter(None, [
         _extract_text_from_messages(data.get("messages")),
@@ -177,7 +167,7 @@ class MarshalGuardrail(CustomGuardrail):
             refused = sorted(names - self._hosted_tools)
             if refused:
                 raise ModelCallDenied(requested or "?", f"provider-hosted tool(s) not allowed: {', '.join(refused)}")
-        if call_type in _UNCHECKABLE or (requested is None and not _reads_only(call_type)):
+        if call_type in _UNCHECKABLE or (requested is None and not reads_only(call_type)):
             endpoint = f"litellm.{call_type}"
             if call_type not in self._allow_ungoverned:
                 _refuse(self._model_guard, principal, endpoint,
@@ -188,6 +178,8 @@ class MarshalGuardrail(CustomGuardrail):
                             "not governed: let through by allow_ungoverned")
         if requested is not None:
             data["model"] = self._model_guard.resolve(principal, requested)
+            if call_id := data.get("litellm_call_id"):
+                PROXY_JUDGED.set((call_id, data["model"]))  # so enable() in this process doesn't judge it again
         return data
 
 

@@ -37,8 +37,11 @@ including batches, files, uploads, fine-tuning and realtime sessions, raises
 `ModelCallDenied` unless you name it in
 `allow_ungoverned={"openai.files.create"}`, and each use is audited.
 `patched_methods()` lists what is governed so you can assert coverage at
-startup. Not covered: your own HTTP calls, and methods your code saved in a
-variable before `enable()` ran. Two more options:
+startup. LiteLLM used as a library is covered the same way.
+Requests your code sends straight to a known model provider are refused too;
+`model_hosts={"llm.internal"}` adds your own, and
+`allow_ungoverned={"host:api.mistral.ai"}` lets one through. Not covered: SDK
+methods your code saved in a variable before `enable()` ran. Two more options:
 `hosted_tools={"web_search"}` refuses any request that enables another
 provider-executed tool, since no client-side wrapper can see those run,
 and `egress_allowlist=` audits links in model output (see
@@ -49,9 +52,8 @@ framework built on any of the three without per-framework adapters. For
 ADK specifically: `LlmAgent` calls Gemini through `google-genai`'s
 `Models.generate_content` by default (not LiteLLM, not the openai/
 anthropic clients — checked against ADK's own source, not assumed), and
-`LiteLlm(model="openai/...")` goes through the `openai` client, so it is
-covered; `LiteLlm(model="anthropic/...")` uses LiteLLM's own HTTP client and
-is not covered. `disable_all()` restores the
+ADK's `LiteLlm(...)`
+goes through LiteLLM, which `enable()` governs too. `disable_all()` restores the
 originals. The known cost, stated plainly: this breaks silently on a
 breaking SDK change to those exact classes/methods (it'll raise clearly
 at `enable()` time, not patch nothing silently — but it will need
@@ -60,6 +62,17 @@ routing/budget, deliberately — tool-call execution happens inside each
 framework's own dispatch code at a different layer with no equivalent
 single choke point; use `ToolGuard` directly around your tool functions
 for that surface — or, for the frameworks below, use their native hooks.
+
+## What an in-process check can't stop
+
+`enable()` catches mistakes and ordinary library use, including LiteLLM and
+plain `httpx`, `requests`, `urllib`, `aiohttp` and websocket calls to known
+model providers. It does not stop code that is trying to get out: gRPC,
+pycurl or curl_cffi, a `curl` subprocess, a raw socket, an IP address, a host
+it doesn't know, or code that removes the patch.
+
+For that, send model traffic through a Marshal gateway and add a firewall
+rule that lets only the gateway reach the providers.
 
 ## Native framework hooks
 

@@ -9,9 +9,8 @@ Development Kit (ADK) specifically: ADK's default path for `LlmAgent`
 calls Gemini through `google-genai` directly, not through LiteLLM or the
 `openai`/`anthropic` clients — verified against ADK's own source and
 docs, not assumed — so the Google GenAI patch below is what actually
-governs a native Gemini-backed ADK agent. (ADK configured with `LiteLlm`
-reaches OpenAI through that SDK's client, which is covered, but reaches
-Anthropic and Gemini with LiteLLM's own HTTP client, which is not.)
+governs a native Gemini-backed ADK agent. ADK configured with `LiteLlm`
+goes through LiteLLM, which `enable()` governs too.
 
     import marshal_ai.integrations as marshal_integrations
     from marshal_ai import AllowlistModelPolicy, ModelCandidate, ModelGuard, Principal
@@ -48,9 +47,18 @@ one of three things:
   `allow_ungoverned={"openai.files.create"}`; each use is audited.
 
 `patched_methods()` lists what's governed, so a deployment can assert
-coverage at startup instead of assuming it. Not covered: your own HTTP
-calls, and libraries that don't use these SDKs' clients (LiteLLM as a
-library reaches Anthropic and Gemini with its own HTTP client).
+coverage at startup instead of assuming it.
+
+LiteLLM used as a library is governed in the same three classes, if the
+application imports it, before or after `enable()` (see `_litellm_library`).
+Models are judged as written in LiteLLM ("anthropic/claude-x"), and
+arguments that would swap the model after the check (`fallbacks`,
+`model_list`, ...) are refused.
+
+Requests sent straight to a model provider, outside a governed call, are
+refused (see `_network` for what this cannot see). `model_hosts={"llm.internal"}`
+adds your gateway or self-hosted model, `allow_ungoverned={"host:api.mistral.ai"}`
+lets a host through, and `network_check=False` turns the check off.
 
 `extra_body` may not carry `model`, the prompt or tools: the SDKs let it
 override what was checked.
@@ -162,6 +170,8 @@ import time
 from typing import Any, Callable, Iterable, Optional, Union
 
 from marshal_ai.egress import EgressAllowlist, host_of, write_egress_finding
+from marshal_ai.integrations import _litellm_library, _network
+from marshal_ai.integrations._imports import forget_imports
 from marshal_ai.integrations._governor import GovernorResult, ToolGovernor
 from marshal_ai.integrations._streams import (
     CHUNK_READERS,
@@ -509,8 +519,9 @@ def _report_anthropic_usage(guard: ModelGuard, principal: Principal, response) -
 def _usage_counts(usage: Any) -> Optional[tuple[int, int]]:
     """(prompt, completion) tokens under either of the names openai uses."""
     counts = [
-        next((v for name in names if isinstance(v := getattr(usage, name, None), int)), None)
-        for names in (("prompt_tokens", "input_tokens"), ("completion_tokens", "output_tokens"))
+        next((v for name in names if isinstance(v := _field(usage, name), int)), None)
+        for names in (("prompt_tokens", "input_tokens", "prompt_token_count"),
+                      ("completion_tokens", "output_tokens", "candidates_token_count"))
     ]
     return None if counts == [None, None] else (counts[0] or 0, counts[1] or 0)
 
@@ -609,7 +620,7 @@ ExtractHostedTools = Callable[[dict], tuple[set[str], list[str]]]
 # object, and which usage field names each one uses. Everything else —
 # principal resolution, prompt scanning, model substitution, calling
 # `original` sync or async, completion scanning — is identical, so it
-# lives once in `_make_wrapper` below instead of once per provider.
+# lives once in `_GovernedMethod` below instead of once per provider.
 # Adding a fourth provider means adding one entry here, not copy-pasting
 # a wrapper.
 _PROVIDER_ADAPTERS: dict[str, tuple[ExtractPromptText, ExtractText, ReportUsage, ExtractHostedTools]] = {
@@ -787,6 +798,10 @@ def _overrides(kwargs: dict) -> set[str]:
 
 def _make_refusal(guard: ModelGuard, principal_source: PrincipalSource, original, endpoint: str,
                   allowed: frozenset[str]):
+    send = _network.passing(original) if endpoint in allowed else original
+    # A realtime or live connection is opened when its manager is entered, after the method has returned.
+    opens_later = endpoint in allowed and endpoint.endswith(".connect")
+
     def check() -> None:
         if not _IN_GOVERNED_CALL.get():  # the SDK's own inner call was already judged
             _let_through_or_refuse(guard, _resolve_principal(principal_source), endpoint, allowed,
@@ -795,13 +810,14 @@ def _make_refusal(guard: ModelGuard, principal_source: PrincipalSource, original
     if inspect.iscoroutinefunction(inspect.unwrap(original)):
         async def async_refusal(self, *args, **kwargs):
             check()
-            return await original(self, *args, **kwargs)
+            return await send(self, *args, **kwargs)
 
         return async_refusal
 
     def refusal(self, *args, **kwargs):
         check()
-        return original(self, *args, **kwargs)
+        result = send(self, *args, **kwargs)
+        return GovernedStreamManager(result, _network.PASS, None) if opens_later else result
 
     return refusal
 
@@ -853,7 +869,7 @@ def _make_direct(
 
             found = governed(send, path, kwargs)
             if found is None:
-                return await original(self, path, **kwargs)
+                return await _network.passing(original)(self, path, **kwargs)
             return await found[0](self, **found[1])
 
         return async_direct
@@ -868,88 +884,115 @@ def _make_direct(
 
         found = governed(send, path, kwargs)
         if found is None:
-            return original(self, path, **kwargs)
+            return _network.passing(original)(self, path, **kwargs)
         return found[0](self, **found[1])
 
     return direct
 
 
-def _make_wrapper(
-    guard: ModelGuard,
-    principal_source: PrincipalSource,
-    original,
-    scanner: Optional[SensitiveDataScanner],
-    block_detectors: frozenset[str],
-    adapter: str,
-    mode: str,
-    hosted_tools: Optional[frozenset[str]],
-    egress: Optional[EgressAllowlist],
-    endpoint: str,
-    allowed: frozenset[str],
-):
-    extract_prompt_text, extract_completion_text, report_usage, extract_hosted = _PROVIDER_ADAPTERS[adapter]
-    provider = adapter.split("_")[0]
+class _GovernedMethod:
+    """One SDK method that makes model calls, and what happens around each call.
 
-    def _before(kwargs: dict) -> Principal:
+    Every real attempt is reported, success or failure: that's what lets
+    CircuitBreakerPolicy see deployment health. A call denied in `_before`
+    reports nothing, since a denial isn't a deployment failure."""
+
+    def __init__(
+        self,
+        guard: ModelGuard,
+        principal_source: PrincipalSource,
+        original,
+        scanner: Optional[SensitiveDataScanner],
+        block_detectors: frozenset[str],
+        adapter: str,
+        mode: str,
+        hosted_tools: Optional[frozenset[str]],
+        egress: Optional[EgressAllowlist],
+        endpoint: str,
+        allowed: frozenset[str],
+    ) -> None:
+        self.guard, self.principal_source, self.original = guard, principal_source, original
+        self.scanner, self.block_detectors = scanner, block_detectors
+        self.adapter, self.provider, self.mode = adapter, adapter.split("_")[0], mode
+        self.hosted_tools, self.egress = hosted_tools, egress
+        self.endpoint, self.allowed = endpoint, allowed
+        (self.extract_prompt_text, self.extract_completion_text,
+         self.report_usage, self.extract_hosted) = _PROVIDER_ADAPTERS[adapter]
+
+    def wrapper(self) -> Callable:
+        # Decided from the real method, not from which class it's on: e.g.
+        # openai's AsyncCompletions.stream is a plain function returning an
+        # async stream manager, not a coroutine function. Unwrapped, because the
+        # SDKs' argument-checking decorator hides that `create` is one.
+        is_async = inspect.iscoroutinefunction(inspect.unwrap(self.original))
+        if self.mode == "stream":
+            return self._async_stream() if is_async else self._sync_stream()
+        return self._async_call() if is_async else self._sync_call()
+
+    def _before(self, kwargs: dict) -> Principal:
         flush_dropped()  # so budgets see what abandoned streams spent
-        principal = _resolve_principal(principal_source)
+        principal = _resolve_principal(self.principal_source)
         requested = kwargs.get("model")
         requested = requested if isinstance(requested, str) else None  # openai's `omit` is not a model
         if found := _overrides(kwargs):
-            _refuse(guard, principal, endpoint,
+            _refuse(self.guard, principal, self.endpoint,
                     f"extra_body would override what Marshal checked: {', '.join(sorted(found))}")
         _scan_prompt_or_raise(
-            scanner, block_detectors, guard, principal, requested, kwargs, extract_prompt_text
+            self.scanner, self.block_detectors, self.guard, principal, requested, kwargs, self.extract_prompt_text
         )
-        _check_hosted_tools(guard, principal, requested, kwargs, extract_hosted, hosted_tools, egress)
+        _check_hosted_tools(self.guard, principal, requested, kwargs, self.extract_hosted, self.hosted_tools,
+                            self.egress)
         if requested is not None:
-            kwargs["model"] = guard.resolve(principal, requested, _request_context(kwargs, extract_prompt_text))
+            context = _request_context(kwargs, self.extract_prompt_text)
+            kwargs["model"] = self.guard.resolve(principal, requested, context)
         # `responses.stream(response_id=...)` re-reads an existing response: no new model call.
-        elif not (mode == "stream" and isinstance(kwargs.get("response_id"), str)):
-            _let_through_or_refuse(guard, principal, endpoint, allowed, "the call names no model to check")
+        elif not (self.mode == "stream" and isinstance(kwargs.get("response_id"), str)):
+            _let_through_or_refuse(self.guard, principal, self.endpoint, self.allowed,
+                                   "the call names no model to check")
         return principal
 
-    def _check_completion(principal: Principal, model: Optional[str], text: str) -> None:
-        _scan_completion(scanner, guard, principal, model, text)
-        if egress is not None and text:
-            findings = egress.check(text)
-            write_egress_finding(guard.audit_log, principal, "model_completion", model or "?", findings, "audited_only")
+    def _check_completion(self, principal: Principal, model: Optional[str], text: str) -> None:
+        _scan_completion(self.scanner, self.guard, principal, model, text)
+        if self.egress is not None and text:
+            findings = self.egress.check(text)
+            write_egress_finding(self.guard.audit_log, principal, "model_completion", model or "?", findings,
+                                 "audited_only")
 
-    def _after(principal: Principal, response, kwargs: dict) -> None:
-        text = extract_completion_text(response)
-        usage = getattr(response, "usage_metadata" if provider == "google" else "usage", None)
-        served = getattr(response, "model_version" if provider == "google" else "model", None)
+    def _after(self, principal: Principal, response, kwargs: dict) -> None:
+        text = self.extract_completion_text(response)
+        usage = getattr(response, "usage_metadata" if self.provider == "google" else "usage", None)
+        served = getattr(response, "model_version" if self.provider == "google" else "model", None)
         model = served or kwargs.get("model")
-        if adapter.endswith("_count"):
+        if self.adapter.endswith("_count"):
             pass
         elif usage is not None and served is not None:
-            report_usage(guard, principal, response)
+            self.report_usage(self.guard, principal, response)
         elif isinstance(model, str):
             if counts := _usage_counts(usage):  # images and the like report usage without naming the model
-                guard.record_usage(principal, model, *counts)
+                self.guard.record_usage(principal, model, *counts)
             else:
                 # Some servers and endpoints send no usage: estimate, or budgets would never see the call.
-                prompt_tokens = _request_context(kwargs, extract_prompt_text)["estimated_prompt_tokens"]
-                guard.record_usage(principal, model, prompt_tokens, (len(text or "") + 3) // 4, estimated=True)
-        _check_completion(principal, kwargs.get("model"), text)
+                prompt_tokens = _request_context(kwargs, self.extract_prompt_text)["estimated_prompt_tokens"]
+                self.guard.record_usage(principal, model, prompt_tokens, (len(text or "") + 3) // 4, estimated=True)
+        self._check_completion(principal, kwargs.get("model"), text)
 
-    def _record(principal: Principal, resolved_model, start: float, exc: Optional[BaseException]) -> None:
+    def _record(self, principal: Principal, resolved_model, start: float, exc: Optional[BaseException]) -> None:
         if resolved_model is None:
             return
         latency_ms = (time.monotonic() - start) * 1000
         if exc is None:
-            guard.record_outcome(principal, resolved_model, success=True, latency_ms=latency_ms)
+            self.guard.record_outcome(principal, resolved_model, success=True, latency_ms=latency_ms)
         else:
-            guard.record_outcome(
+            self.guard.record_outcome(
                 principal, resolved_model, success=False,
-                latency_ms=latency_ms, error=_classify_error(exc, provider),
+                latency_ms=latency_ms, error=_classify_error(exc, self.provider),
             )
 
-    def _account(principal: Principal, kwargs: dict, start: Optional[float], ask_usage: bool) -> StreamAccount:
+    def _account(self, principal: Principal, kwargs: dict, start: Optional[float], ask_usage: bool) -> StreamAccount:
         """For a response not in hand when the method returns. Call before the
         request is made: `ask_usage` may add `stream_options`."""
         hide_usage_chunk = False
-        if ask_usage and (adapter == "openai" or endpoint == "openai.completions.create"):
+        if ask_usage and (self.adapter == "openai" or self.endpoint == "openai.completions.create"):
             options = kwargs.get("stream_options") or {}
             if "include_usage" not in options:
                 kwargs["stream_options"] = {**options, "include_usage": True}
@@ -959,36 +1002,36 @@ def _make_wrapper(
             model = account.model or account.resolved_model
             whole = account.response
             if getattr(whole, "usage", None) is not None and getattr(whole, "model", None) is not None:
-                report_usage(guard, principal, whole)
+                self.report_usage(self.guard, principal, whole)
             # A stream that failed before its first chunk consumed nothing.
             elif model is not None and (account.received or account.error is None):
                 prompt_tokens, completion_tokens, estimated = account.usage()
-                guard.record_usage(principal, model, prompt_tokens, completion_tokens, estimated=estimated)
+                self.guard.record_usage(principal, model, prompt_tokens, completion_tokens, estimated=estimated)
             if account.resolved_model is not None:
-                guard.record_outcome(
+                self.guard.record_outcome(
                     principal, account.resolved_model, success=account.error is None,
                     latency_ms=account.latency_ms, error=account.error, ttft_ms=account.ttft_ms,
                 )
-            separator = "" if adapter == "openai_responses" else "\n"
-            text = account.text(separator) if whole is None else extract_completion_text(whole)
-            _check_completion(principal, account.resolved_model or account.model, text)
+            separator = "" if self.adapter == "openai_responses" else "\n"
+            text = account.text(separator) if whole is None else self.extract_completion_text(whole)
+            self._check_completion(principal, account.resolved_model or account.model, text)
 
         return StreamAccount(
-            read=CHUNK_READERS[adapter],
+            read=CHUNK_READERS[self.adapter],
             report=report,
-            classify=lambda exc: _classify_error(exc, provider),
+            classify=lambda exc: _classify_error(exc, self.provider),
             resolved_model=kwargs.get("model"),
-            estimated_prompt_tokens=_request_context(kwargs, extract_prompt_text)["estimated_prompt_tokens"],
-            keep_text=scanner is not None or egress is not None,
+            estimated_prompt_tokens=_request_context(kwargs, self.extract_prompt_text)["estimated_prompt_tokens"],
+            keep_text=self.scanner is not None or self.egress is not None,
             hide_usage_chunk=hide_usage_chunk,
             start=start,
         )
 
-    def _stream_types() -> tuple[type, ...]:
-        sdk = sys.modules.get(provider)
-        return (sdk.Stream, sdk.AsyncStream) if provider != "google" and sdk is not None else ()
+    def _stream_types(self) -> tuple[type, ...]:
+        sdk = sys.modules.get(self.provider)
+        return (sdk.Stream, sdk.AsyncStream) if self.provider != "google" and sdk is not None else ()
 
-    def _pending(principal: Principal, kwargs: dict, start: float) -> tuple[Optional[str], Optional[StreamAccount]]:
+    def _pending(self, principal: Principal, kwargs: dict, start: float) -> tuple[Optional[str], Optional[StreamAccount]]:
         """(raw-response mode, account) — both None for an ordinary call."""
         # Set by `.with_raw_response` ("true"/"raw") and
         # `.with_streaming_response` ("stream"), whose body is often forwarded
@@ -997,23 +1040,23 @@ def _make_wrapper(
         streamed = bool(kwargs.get("stream"))
         if not raw and not streamed:
             return None, None
-        return raw, _account(principal, kwargs, start, streamed and raw != "stream")
+        return raw, self._account(principal, kwargs, start, streamed and raw != "stream")
 
-    def _deferred(response: Any, account: Optional[StreamAccount], raw: Optional[str], kwargs: dict) -> bool:
+    def _deferred(self, response: Any, account: Optional[StreamAccount], raw: Optional[str], kwargs: dict) -> bool:
         """True if `account` will report this response once it's been read."""
         if account is None:
             return False
         if raw is None:
-            if not isinstance(response, _stream_types()):
+            if not isinstance(response, self._stream_types()):
                 return False
             instrument(response, account)
         elif raw == "stream" or kwargs.get("stream"):
-            watch_response(response, account, _stream_types(), bool(kwargs.get("stream")))
+            watch_response(response, account, self._stream_types(), bool(kwargs.get("stream")))
         else:
             return False
         return True
 
-    def _read_raw(account: StreamAccount, response: Any, parsed: Any) -> None:
+    def _read_raw(self, account: StreamAccount, response: Any, parsed: Any) -> None:
         """A raw response whose body the SDK has already read."""
         account.response = parsed
         if parsed is None:  # unparseable: estimate from its size, never nothing
@@ -1021,122 +1064,121 @@ def _make_wrapper(
         account.received = True
         account.finish()
 
-    # Decided from the real method, not from which class it's on: e.g.
-    # openai's AsyncCompletions.stream is a plain function returning an
-    # async stream manager, not a coroutine function. Unwrapped, because the
-    # SDKs' argument-checking decorator hides that `create` is one.
-    is_async = inspect.iscoroutinefunction(inspect.unwrap(original))
+    def _sync_call(self) -> Callable:
+        original = self.original
 
-    # Reports every real call *attempt* (success or failure) — what lets
-    # CircuitBreakerPolicy see actual deployment health. A call denied
-    # during `_before` reports nothing: a governance denial isn't a
-    # deployment failure.
-    if mode == "stream":
-        def _opening(kwargs: dict) -> Optional[StreamAccount]:
-            principal = _before(kwargs)
-            # `responses.stream(response_id=...)` re-reads an existing response.
-            return None if "response_id" in kwargs else _account(principal, kwargs, None, True)
-
-        def _governed(result: Any, account: Optional[StreamAccount]) -> Any:
-            if provider == "google":  # a generator: nothing is sent until it's read
-                return (arelay if hasattr(result, "__anext__") else relay)(result, account)
-            if hasattr(result, "__enter__") or hasattr(result, "__aenter__"):
-                return GovernedStreamManager(result, _IN_GOVERNED_CALL, account)
-            return result
-
-        if is_async:
-            async def async_stream_wrapper(self, *args, **kwargs):
-                if _IN_GOVERNED_CALL.get():
-                    return await original(self, *args, **kwargs)
-                account = _opening(kwargs)
-                token = _IN_GOVERNED_CALL.set(True)
-                try:
-                    result = await original(self, *args, **kwargs)
-                except Exception as exc:
-                    if account is not None:
-                        account.finish(exc)
-                    raise
-                finally:
-                    _IN_GOVERNED_CALL.reset(token)
-                return _governed(result, account)
-
-            return async_stream_wrapper
-
-        def stream_wrapper(self, *args, **kwargs):
+        def call(sdk, *args, **kwargs):
             if _IN_GOVERNED_CALL.get():
-                return original(self, *args, **kwargs)
-            account = _opening(kwargs)
-            token = _IN_GOVERNED_CALL.set(True)
-            try:
-                result = original(self, *args, **kwargs)
-            finally:
-                _IN_GOVERNED_CALL.reset(token)
-            return _governed(result, account)
-
-        return stream_wrapper
-
-    if is_async:
-        async def wrapper(self, *args, **kwargs):
-            if _IN_GOVERNED_CALL.get():
-                return await original(self, *args, **kwargs)
-            principal = _before(kwargs)
+                return original(sdk, *args, **kwargs)
+            principal = self._before(kwargs)
             resolved_model = kwargs.get("model")
             start = time.monotonic()
-            raw, account = _pending(principal, kwargs, start)
+            raw, account = self._pending(principal, kwargs, start)
             token = _IN_GOVERNED_CALL.set(True)
             try:
-                response = await original(self, *args, **kwargs)
+                response = original(sdk, *args, **kwargs)
             except Exception as exc:
-                _record(principal, resolved_model, start, exc)
+                self._record(principal, resolved_model, start, exc)
                 raise
             finally:
                 _IN_GOVERNED_CALL.reset(token)
-            if _deferred(response, account, raw, kwargs):
+            if self._deferred(response, account, raw, kwargs):
                 return response
             if account is not None and raw:
                 try:
                     parsed = response.parse()  # cached: the caller's parse() gets this object
+                except Exception:
+                    parsed = None
+                self._read_raw(account, response, parsed)
+                return response
+            self._record(principal, resolved_model, start, None)
+            self._after(principal, response, kwargs)
+            return response
+
+        return call
+
+    def _async_call(self) -> Callable:
+        original = self.original
+
+        async def call(sdk, *args, **kwargs):
+            if _IN_GOVERNED_CALL.get():
+                return await original(sdk, *args, **kwargs)
+            principal = self._before(kwargs)
+            resolved_model = kwargs.get("model")
+            start = time.monotonic()
+            raw, account = self._pending(principal, kwargs, start)
+            token = _IN_GOVERNED_CALL.set(True)
+            try:
+                response = await original(sdk, *args, **kwargs)
+            except Exception as exc:
+                self._record(principal, resolved_model, start, exc)
+                raise
+            finally:
+                _IN_GOVERNED_CALL.reset(token)
+            if self._deferred(response, account, raw, kwargs):
+                return response
+            if account is not None and raw:
+                try:
+                    parsed = response.parse()
                     if inspect.isawaitable(parsed):
                         parsed = await parsed
                 except Exception:
                     parsed = None
-                _read_raw(account, response, parsed)
+                self._read_raw(account, response, parsed)
                 return response
-            _record(principal, resolved_model, start, None)
-            _after(principal, response, kwargs)
+            self._record(principal, resolved_model, start, None)
+            self._after(principal, response, kwargs)
             return response
 
-        return wrapper
+        return call
 
-    def sync_wrapper(self, *args, **kwargs):
-        if _IN_GOVERNED_CALL.get():
-            return original(self, *args, **kwargs)
-        principal = _before(kwargs)
-        resolved_model = kwargs.get("model")
-        start = time.monotonic()
-        raw, account = _pending(principal, kwargs, start)
-        token = _IN_GOVERNED_CALL.set(True)
-        try:
-            response = original(self, *args, **kwargs)
-        except Exception as exc:
-            _record(principal, resolved_model, start, exc)
-            raise
-        finally:
-            _IN_GOVERNED_CALL.reset(token)
-        if _deferred(response, account, raw, kwargs):
-            return response
-        if account is not None and raw:
+    def _opening(self, kwargs: dict) -> Optional[StreamAccount]:
+        principal = self._before(kwargs)
+        # `responses.stream(response_id=...)` re-reads an existing response.
+        return None if "response_id" in kwargs else self._account(principal, kwargs, None, True)
+
+    def _governed(self, result: Any, account: Optional[StreamAccount]) -> Any:
+        if self.provider == "google":  # a generator: nothing is sent until it's read
+            return (arelay if hasattr(result, "__anext__") else relay)(result, account)
+        if hasattr(result, "__enter__") or hasattr(result, "__aenter__"):
+            return GovernedStreamManager(result, _IN_GOVERNED_CALL, account)
+        return result
+
+    def _sync_stream(self) -> Callable:
+        original = self.original
+
+        def stream(sdk, *args, **kwargs):
+            if _IN_GOVERNED_CALL.get():
+                return original(sdk, *args, **kwargs)
+            account = self._opening(kwargs)
+            token = _IN_GOVERNED_CALL.set(True)
             try:
-                parsed = response.parse()  # cached: the caller's parse() gets this object
-            except Exception:
-                parsed = None
-            _read_raw(account, response, parsed)
-            return response
-        _record(principal, resolved_model, start, None)
-        _after(principal, response, kwargs)
-        return response
+                result = original(sdk, *args, **kwargs)
+            finally:
+                _IN_GOVERNED_CALL.reset(token)
+            return self._governed(result, account)
 
-    return sync_wrapper
+        return stream
+
+    def _async_stream(self) -> Callable:
+        original = self.original
+
+        async def stream(sdk, *args, **kwargs):
+            if _IN_GOVERNED_CALL.get():
+                return await original(sdk, *args, **kwargs)
+            account = self._opening(kwargs)
+            token = _IN_GOVERNED_CALL.set(True)
+            try:
+                result = await original(sdk, *args, **kwargs)
+            except Exception as exc:
+                if account is not None:
+                    account.finish(exc)
+                raise
+            finally:
+                _IN_GOVERNED_CALL.reset(token)
+            return self._governed(result, account)
+
+        return stream
 
 
 def _enable_provider(
@@ -1172,18 +1214,21 @@ def _enable_provider(
     for cls, method, endpoint in targets:
         if endpoint in _GOVERNED:
             adapter, mode = _GOVERNED[endpoint]
-            _patch_method(cls, method, lambda original: _make_wrapper(
+            _patch_method(cls, method, lambda original: _GovernedMethod(
                 guard, principal, original, scanner, block_detectors, adapter, mode, hosted, egress_allowlist,
                 endpoint, allowed,
-            ))
-        elif endpoint not in HARMLESS:
+            ).wrapper())
+        elif endpoint in HARMLESS:
+            if _network.active():
+                _patch_method(cls, method, _network.passing, refuses=True)
+        else:
             _patch_method(cls, method, lambda original: _make_refusal(guard, principal, original, endpoint, allowed),
                           refuses=True)
     if provider in _DIRECT_PATHS:
         def govern(send: Callable, endpoint: str) -> Callable:
             adapter, mode = _GOVERNED[endpoint]
-            return _make_wrapper(guard, principal, send, scanner, block_detectors, adapter, mode, hosted,
-                                 egress_allowlist, endpoint, allowed)
+            return _GovernedMethod(guard, principal, send, scanner, block_detectors, adapter, mode, hosted,
+                                 egress_allowlist, endpoint, allowed).wrapper()
 
         client = __import__(f"{provider}._base_client", fromlist=["_"])
         for cls in (client.SyncAPIClient, client.AsyncAPIClient):
@@ -1266,19 +1311,55 @@ def enable(
     hosted_tools: Optional[Iterable[str]] = None,
     egress_allowlist: Optional[EgressAllowlist] = None,
     allow_ungoverned: Iterable[str] = (),
+    model_hosts: Iterable[str] = (),
+    network_check: bool = True,
 ) -> list[str]:
-    """Patch every installed, supported SDK. Returns the names of what
+    """Patch every installed, supported SDK, govern LiteLLM if the application
+    imports it (now or later), and refuse direct requests to model providers
+    unless `network_check` is False. Returns the names of what
     actually got patched (e.g. ["openai", "anthropic", "google"]) so you
     can confirm what's actually governed rather than assuming — see
     `patched_methods()` for the method-level list."""
     patched = []
     allow_ungoverned = frozenset(allow_ungoverned)
-    if stray := sorted(e for e in allow_ungoverned if e.split(".")[0] not in ("openai", "anthropic", "google")):
-        raise ValueError(f"allow_ungoverned names start with openai., anthropic. or google.: {', '.join(stray)}")
+    prefixes = ("openai.", "anthropic.", "google.", "litellm.", "host:")
+    if stray := sorted(e for e in allow_ungoverned if not e.startswith(prefixes)):
+        raise ValueError(f"allow_ungoverned names start with {', '.join(prefixes)}: {', '.join(stray)}")
+    if network_check:
+        _enable_network(guard, principal, model_hosts, allow_ungoverned)
+    _litellm_library.install(_litellm_library.Settings(
+        guard=guard, principal=principal, scanner=scanner, block_detectors=block_detectors,
+        hosted_tools=frozenset(hosted_tools) if hosted_tools is not None else None, egress=egress_allowlist,
+        allowed=frozenset(e for e in allow_ungoverned if e.startswith("litellm.")),
+        in_governed_call=_IN_GOVERNED_CALL, resolve_principal=_resolve_principal, refuse=_refuse,
+        let_through_or_refuse=_let_through_or_refuse, overrides=_overrides, scan=_scan_prompt_or_raise,
+        scan_completion=_scan_completion, check_hosted_tools=_check_hosted_tools,
+        hosted_extractor=_openai_hosted_tools, message_text=_extract_text_from_messages, strings=_strings,
+        max_output_tokens=_max_output_tokens, usage_counts=_usage_counts, classify=_classify_error,
+        write_egress=write_egress_finding,
+    ))
+    if "litellm" in sys.modules:
+        patched.append("litellm")
     for provider, fn in (("openai", enable_openai), ("anthropic", enable_anthropic), ("google", enable_google)):
         if fn(guard, principal, scanner, block_detectors, hosted_tools, egress_allowlist, allow_ungoverned):
             patched.append(provider)
     return patched
+
+
+def _enable_network(guard: ModelGuard, principal_source: PrincipalSource, model_hosts: Iterable[str],
+                    allow_ungoverned: frozenset[str]) -> None:
+    def refuse(method: str, host: str, opted_out: bool) -> None:
+        principal = _resolve_principal(principal_source)
+        if opted_out:
+            _audit_endpoint(guard, principal, f"{method} {host}", "allow",
+                            "not governed: let through by allow_ungoverned")
+        else:
+            _refuse(guard, principal, f"{method} {host}",
+                    "a request to a model provider outside a governed call; to let this host through unchecked, "
+                    f"pass allow_ungoverned={{'host:{host}'}} to enable()")
+
+    _network.install(_patch_method, refuse, model_hosts, (e[5:] for e in allow_ungoverned if e.startswith("host:")),
+                     _IN_GOVERNED_CALL.get)
 
 
 def patched_methods() -> list[str]:
@@ -1298,6 +1379,9 @@ def disable_all() -> None:
     `enable_google()` patched, in reverse order. Mainly for tests — most
     processes that call `enable()` want it on for the process lifetime."""
     flush_dropped()
+    forget_imports()
+    _litellm_library.uninstall()
+    _network.uninstall()
     while _patched:
         cls, attr_name, original = _patched.pop()
         setattr(cls, attr_name, original)

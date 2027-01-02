@@ -915,8 +915,11 @@ including batches, files, uploads, fine-tuning and realtime sessions, raises
 `ModelCallDenied` unless you name it in
 `allow_ungoverned={"openai.files.create"}`, and each use is audited.
 `patched_methods()` lists what is governed so you can assert coverage at
-startup. Not covered: your own HTTP calls, and methods your code saved in a
-variable before `enable()` ran. Two more options:
+startup. LiteLLM used as a library is covered the same way.
+Requests your code sends straight to a known model provider are refused too;
+`model_hosts={"llm.internal"}` adds your own, and
+`allow_ungoverned={"host:api.mistral.ai"}` lets one through. Not covered: SDK
+methods your code saved in a variable before `enable()` ran. Two more options:
 `hosted_tools={"web_search"}` refuses any request that enables another
 provider-executed tool, since no client-side wrapper can see those run,
 and `egress_allowlist=` audits links in model output (see
@@ -927,9 +930,8 @@ framework built on any of the three without per-framework adapters. For
 ADK specifically: `LlmAgent` calls Gemini through `google-genai`'s
 `Models.generate_content` by default (not LiteLLM, not the openai/
 anthropic clients — checked against ADK's own source, not assumed), and
-`LiteLlm(model="openai/...")` goes through the `openai` client, so it is
-covered; `LiteLlm(model="anthropic/...")` uses LiteLLM's own HTTP client and
-is not covered. `disable_all()` restores the
+ADK's `LiteLlm(...)`
+goes through LiteLLM, which `enable()` governs too. `disable_all()` restores the
 originals. The known cost, stated plainly: this breaks silently on a
 breaking SDK change to those exact classes/methods (it'll raise clearly
 at `enable()` time, not patch nothing silently — but it will need
@@ -938,6 +940,17 @@ routing/budget, deliberately — tool-call execution happens inside each
 framework's own dispatch code at a different layer with no equivalent
 single choke point; use `ToolGuard` directly around your tool functions
 for that surface — or, for the frameworks below, use their native hooks.
+
+## What an in-process check can't stop
+
+`enable()` catches mistakes and ordinary library use, including LiteLLM and
+plain `httpx`, `requests`, `urllib`, `aiohttp` and websocket calls to known
+model providers. It does not stop code that is trying to get out: gRPC,
+pycurl or curl_cffi, a `curl` subprocess, a raw socket, an IP address, a host
+it doesn't know, or code that removes the patch.
+
+For that, send model traffic through a Marshal gateway and add a firewall
+rule that lets only the gateway reach the providers.
 
 ## Native framework hooks
 
@@ -2996,7 +3009,7 @@ definitions. These are the guarantees it is built and tested to keep.
 | MCP rug pulls and tool shadowing | `MCPToolPins` hashes each tool's model-visible definition; changed or shadowing tools are hidden and refused | `tests/test_mcp.py` |
 | Data exfiltration through an agent (the "lethal trifecta") | `LethalTrifectaPolicy` tracks flow labels across retrieval and tool calls; `EgressPolicy` allowlists destinations | `tests/test_flow.py`, `tests/test_egress.py` |
 | Confused deputy (agent acting for a user) | `DelegatedPolicy` requires every hop of the delegation chain to be allowed | `tests/test_delegation.py` |
-| Calls that bypass SDK patching | Every public method of the OpenAI, Anthropic and Google GenAI SDKs is governed, refused or listed as read-only, and a method a new SDK version adds is refused until it is judged. **Not covered:** your own HTTP calls, and LiteLLM's Anthropic and Gemini routes | `tests/test_integrations_surface.py`, `tests/test_integrations_coverage.py` |
+| Calls that bypass SDK patching | Every public method of the OpenAI, Anthropic and Google GenAI SDKs, and every LiteLLM function, is governed, read-only or refused. Direct HTTP and websocket requests to known model providers are refused outside a governed call. **Not covered:** gRPC, C HTTP libraries, subprocesses, raw sockets, IP addresses, unknown hosts and code that removes the patch; use the gateway and a firewall rule for those | `tests/test_integrations_surface.py`, `tests/test_integrations_routes.py` |
 | An agent in any language that never calls Marshal | `marshal-ai gateway` decides tool and model calls sent through it, and refuses methods, endpoints and fields it doesn't know. **Only traffic sent through it is covered:** keep provider keys and tool credentials in the gateway alone, block the agent's other network routes, and keep the project folder unwritable by the agent | `tests/test_gateway_mcp.py`, `tests/test_gateway_models.py` |
 | Audit-log tampering | `SQLiteAuditSink` hash chain; `anchor()` plus `verify(anchor=...)` also detects truncation and rollback | `tests/test_sinks.py` |
 | Secrets leaking into the audit trail | Entries store detector names, host names and counts, never matched text, URLs or exception messages | throughout |

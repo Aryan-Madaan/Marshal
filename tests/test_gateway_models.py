@@ -414,3 +414,16 @@ def test_layers_follow_what_the_operator_says(tmp_path):
     for who in ({"attributes": ["team:payments"]}, {}):
         with pytest.raises(ModelCallDenied, match="payments"):
             model(**who, context={"jurisdiction": "US"})
+
+
+def test_the_gateway_forwards_when_enable_is_on_in_the_same_process(tmp_path):
+    from marshal_ai import ModelGuard, Principal
+    from marshal_ai.integrations import disable_all, enable
+
+    with gateway(tmp_path) as (url, port, upstream):
+        enable(ModelGuard(), Principal(id="a"), model_hosts={f"127.0.0.1:{upstream.server_address[1]}"})
+        try:
+            reply = openai_client(url).chat.completions.create(model="chat", messages=HELLO)
+        finally:
+            disable_all()
+        assert reply.choices[0].message.content == "Hi" and len(upstream.seen) == 1

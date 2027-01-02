@@ -438,7 +438,8 @@ def test_principal_can_be_a_callable_for_per_request_resolution(monkeypatch):
 def test_enable_returns_names_of_what_actually_got_patched():
     guard = ModelGuard()
     patched = marshal_integrations.enable(guard, Principal(id="alice"))
-    assert set(patched) == {"openai", "anthropic", "google"}  # all three installed in this test env
+    # All three SDKs are installed here; litellm is listed too once something in the process has imported it.
+    assert set(patched) - {"litellm"} == {"openai", "anthropic", "google"}
 
 
 def test_disable_all_restores_original_behavior(monkeypatch):
