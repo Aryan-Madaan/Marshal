@@ -30,6 +30,10 @@ Marshal is in alpha: the API can change between versions.
   and what each says. `load_project` takes `attributes`, and `run_tool` takes
   `on_behalf_of` and `context`; a project with an `ai_act:` section runs its
   start checks.
+  **Approvers can sign in and have roles.** The decision service takes `people`
+  and `roles`, so Maria may approve refunds and not deletions, and
+  `marshal-ai approvals` works against its address. `requests_per_minute`
+  limits how much one connected app may ask.
   Clients for TypeScript, Go, Rust, C, C++, Java and C# (`clients/`). They
   ask `marshal-ai serve` and never run a tool without a clear yes.
   `marshal-ai gateway mcp` and `gateway models` put your rules in front of an

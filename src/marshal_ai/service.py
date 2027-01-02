@@ -19,6 +19,9 @@ caller asks, acts only on "allow", and reports what happened.
          -> {decision: "allow"|"deny", model?, reason, fallbacks}
     POST /v1/models/usage     {principal, model, prompt_tokens, completion_tokens, on_behalf_of?, run_id?}
     POST /v1/models/outcome   {principal, model, success, latency_ms?, error?, on_behalf_of?, run_id?}
+    POST /v1/approvals/list   {}                                       people only, see `marshal_ai.people`
+         -> {approvals: [{approval_id, tool, principal, on_behalf_of, risk_tier, arguments, reason, ...}]}
+    POST /v1/approvals/decide {approval_id, decision: "approve"|"decline", note?}   -> {approval_id, status}
     GET  /healthz             (no authentication)
 
 The service config (YAML or JSON)::
@@ -29,9 +32,12 @@ The service config (YAML or JSON)::
         agent_prefix: "support/"          # or  agents: [triage-bot, billing-bot]
         attributes: [role:support]
         may_delegate: false
+        requests_per_minute: 600          # optional; more new questions than this get 429
     default_tier: high                    # for every tool not listed below
     tool_tiers: {search_kb: low}
     context_keys: [jurisdiction]
+    roles: {payments-lead: {approve: [issue_refund]}}         # optional: who may approve what
+    people: {maria: {token_sha256: "<...>", roles: [payments-lead]}}
 
 **Trust.** A caller proves which *client* it is with a bearer token; the server
 config says which principals that client may act as and what attributes they
@@ -55,6 +61,8 @@ these in mind:
 - An approval is bound to tool, arguments, principal chain and tier — not to
   `context`.
 - The audit trail names the principal, not the client that asserted it.
+- `requests_per_minute` is counted by this process. Reports are never refused
+  by it, so what already ran is still recorded and its result still checked.
 - It speaks plain HTTP. Beyond loopback, put a TLS proxy in front.
 
 **Idle connections.** A connection counts as unauthenticated until its headers show a known token. Those have
@@ -87,6 +95,7 @@ from marshal_ai._runctx import _PARENT_RUN_ID, _RUN_ID
 from marshal_ai.audit import AuditSink
 from marshal_ai.config import LoadedPolicies, PolicyConfigError, _load_source
 from marshal_ai.models import ModelCallDenied, ModelDecision, ModelGuard, ModelPolicy
+from marshal_ai.people import Person, read_people
 from marshal_ai.policy import Principal
 from marshal_ai.tools import (
     ApprovalHandler,
@@ -106,6 +115,7 @@ _log = logging.getLogger("marshal_ai")
 
 MAX_BODY_BYTES = 256 * 1024
 MAX_DEPTH = 32
+MAX_LISTED = 200
 MAX_CONNECTIONS = 64  # authenticated requests in progress
 # Connections that have not shown a token. A full budget closes the oldest, never refuses the newest. The
 # per-address share is what one machine can hold; behind a proxy every caller has the proxy's address.
@@ -140,6 +150,7 @@ class ServiceClient:
     agent_prefix: Optional[str] = None
     attributes: frozenset[str] = field(default_factory=frozenset)
     may_delegate: bool = False
+    requests_per_minute: Optional[int] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.token_sha256, str) or not _HEX64.fullmatch(self.token_sha256.lower()):
@@ -160,6 +171,9 @@ class ServiceClient:
             raise ValueError("agent_prefix must be a string ending in '/', e.g. 'support/'")
         if not isinstance(self.may_delegate, bool):
             raise ValueError("may_delegate must be true or false")
+        rate = self.requests_per_minute
+        if rate is not None and (type(rate) is not int or rate < 1):
+            raise ValueError("requests_per_minute must be a whole number above 0")
 
     def may_act_as(self, principal_id: str) -> bool:
         if self.agent_prefix is None:
@@ -185,11 +199,12 @@ def load_service_config(source: "str | Path | dict[str, Any]") -> dict[str, Any]
             raise PolicyConfigError(f"{path}: expected a list of non-empty strings")
         return value
 
-    data = mapping(raw, "service config", {"clients", "default_tier", "tool_tiers", "context_keys"})
+    data = mapping(raw, "service config", {"clients", "default_tier", "tool_tiers", "context_keys", "people", "roles"})
     clients: dict[str, ServiceClient] = {}
     for name, spec in mapping(data.get("clients"), "clients").items():
         path = f"clients.{name}"
-        spec = mapping(spec, path, {"token_sha256", "agents", "agent_prefix", "attributes", "may_delegate"})
+        spec = mapping(spec, path, {"token_sha256", "agents", "agent_prefix", "attributes", "may_delegate",
+                                    "requests_per_minute"})
         if "token_sha256" not in spec:
             raise PolicyConfigError(f"{path}: missing required key 'token_sha256'")
         for key in ("agents", "attributes"):
@@ -202,6 +217,10 @@ def load_service_config(source: "str | Path | dict[str, Any]") -> dict[str, Any]
         raise PolicyConfigError("clients: at least one client is required")
     if len({c.token_sha256 for c in clients.values()}) != len(clients):
         raise PolicyConfigError("clients: two clients share a token_sha256")
+    try:
+        people = read_people(mapping(data.get("people", {}), "people"), mapping(data.get("roles", {}), "roles"))
+    except ValueError as exc:
+        raise PolicyConfigError(str(exc)) from exc
     default_tier = data.get("default_tier")
     if not isinstance(default_tier, str) or not default_tier:
         raise PolicyConfigError("default_tier: required — the risk tier of any tool not in tool_tiers")
@@ -214,6 +233,7 @@ def load_service_config(source: "str | Path | dict[str, Any]") -> dict[str, Any]
         "default_tier": default_tier,
         "tool_tiers": tool_tiers,
         "context_keys": strings(data.get("context_keys", []), "context_keys"),
+        "people": people,
     }
 
 
@@ -320,6 +340,32 @@ def _run(run_id: Any) -> Iterator[None]:
         _PARENT_RUN_ID.reset(tokens[1])
 
 
+class _Rate:
+    """A token bucket: `per_minute` on average, with bursts of up to ten seconds' worth."""
+
+    def __init__(self, per_minute: int) -> None:
+        self._rate = per_minute / 60
+        self._most = max(1.0, per_minute / 6)
+        self._left = self._most
+        self._at = time.monotonic()
+        self._lock = threading.Lock()
+
+    def take(self) -> bool:
+        with self._lock:
+            now = time.monotonic()
+            self._left = min(self._most, self._left + (now - self._at) * self._rate)
+            self._at = now
+            if self._left < 1:
+                return False
+            self._left -= 1
+            return True
+
+
+PERSON_REQUESTS_PER_MINUTE = 120
+# Only new questions. Refusing a report would lose the record of something that already happened.
+_LIMITED = ("/v1/tools/authorize", "/v1/models/resolve", "/v1/approvals/list", "/v1/approvals/decide")
+
+
 class DecisionService:
     """See the module docstring. `handle()` is the whole protocol, independent
     of any transport; `serve()` puts it on a socket.
@@ -339,10 +385,21 @@ class DecisionService:
         default_tier: str,
         tool_tiers: Optional[Mapping[str, str]] = None,
         context_keys: "tuple[str, ...] | list[str]" = (),
+        people: Optional[Mapping[str, Person]] = None,
     ) -> None:
         if isinstance(approval_handler, (CLIApprovalHandler, DeferToHostApprovalHandler)):
             raise ValueError("a server has no terminal or host to ask — use a QueuedApprovalHandler, or none")
         self._clients = dict(clients)
+        self._people = dict(people or {})
+        digests = [c.token_sha256 for c in (*self._clients.values(), *self._people.values())]
+        if len(set(digests)) != len(digests):
+            raise ValueError("every client and every person needs a token of their own")
+        self._queue = getattr(approval_handler, "queue", None)
+        if self._people and self._queue is None:
+            raise ValueError("people can only approve with an approval queue (--approvals)")
+        self._rates: dict[str, _Rate] = {
+            c.token_sha256: _Rate(c.requests_per_minute) for c in self._clients.values() if c.requests_per_minute}
+        self._rates.update({p.token_sha256: _Rate(PERSON_REQUESTS_PER_MINUTE) for p in self._people.values()})
         self._default_tier = default_tier
         self._tool_tiers = dict(tool_tiers or {})
         self._context_keys = frozenset(context_keys)
@@ -365,14 +422,18 @@ class DecisionService:
             "/v1/models/usage": (self._usage, common | {"model", "prompt_tokens", "completion_tokens"}),
             "/v1/models/outcome": (self._model_outcome, common | report | {"model"}),
         }
+        self._people_routes = {
+            "/v1/approvals/list": (self._list_approvals, set()),
+            "/v1/approvals/decide": (self._decide, {"approval_id", "decision", "note"}),
+        } if self._people else {}
 
     # ---- protocol ----------------------------------------------------------
 
-    def _admit(self, method: str, path: str, headers: Mapping[str, str]) -> Optional[ServiceClient]:
+    def _admit(self, method: str, path: str, headers: Mapping[str, str]) -> "ServiceClient | Person | None":
         """Everything that can be refused before reading a body: route,
         browser origin, token. None for the unauthenticated health check."""
         headers = {key.lower(): value for key, value in headers.items()}
-        expected = "GET" if path == "/healthz" else "POST" if path in self._routes else None
+        expected = "GET" if path == "/healthz" else "POST" if path in self._routes or path in self._people_routes else None
         if expected is None:
             raise _Refused(404, "not found")
         if method != expected:
@@ -385,13 +446,15 @@ class DecisionService:
             return None
         scheme, _, token = headers.get("authorization", "").partition(" ")
         digest = hashlib.sha256(token.strip().encode("utf-8", "surrogateescape")).hexdigest()
-        found = None
-        # Every client is compared, so timing doesn't say which one matched.
-        for client in self._clients.values():
-            if hmac.compare_digest(digest, client.token_sha256):
-                found = client
+        found: "ServiceClient | Person | None" = None
+        # Every one is compared, so timing doesn't say which one matched.
+        for known in (*self._clients.values(), *self._people.values()):
+            if hmac.compare_digest(digest, known.token_sha256):
+                found = known
         if found is None or scheme.lower() != "bearer" or not token.strip():
             raise _Refused(401, "missing or unknown bearer token")
+        if isinstance(found, Person) != (path in self._people_routes):
+            raise _Refused(403, "this token is not for that")
         return found
 
     def handle(self, method: str, path: str, headers: Mapping[str, str], body: bytes) -> tuple[int, dict[str, Any]]:
@@ -402,9 +465,14 @@ class DecisionService:
             if len(body) > MAX_BODY_BYTES:
                 raise _Refused(413, "body too large")
             data = _parse(body)
-            route, fields = self._routes[path]
+            route, fields = (self._people_routes if isinstance(client, Person) else self._routes)[path]
             if set(data) - fields:
-                raise _Refused(400, f"unknown field; this endpoint takes {', '.join(sorted(fields))}")
+                raise _Refused(400, f"unknown field; this endpoint takes {', '.join(sorted(fields)) or 'none'}")
+            rate = self._rates.get(client.token_sha256) if path in _LIMITED else None
+            if rate is not None and not rate.take():
+                raise _Refused(429, "too many requests this minute")
+            if isinstance(client, Person):
+                return 200, route(client, data)
             principal = self._principal(client, data)
             with _run(data.get("run_id")):
                 return 200, route(principal, data)
@@ -507,6 +575,40 @@ class DecisionService:
         success, latency, error = _report(data)
         self._models.record_outcome(principal, _name(data.get("model"), "model"), success, latency, error)
         return {"recorded": True}
+
+    # ---- people ------------------------------------------------------------
+
+    def _list_approvals(self, person: Person, data: dict[str, Any]) -> dict[str, Any]:
+        return {"approvals": [
+            {"approval_id": x.id, "tool": x.tool_name, "principal": x.principal_id, "on_behalf_of": x.on_behalf_of,
+             "risk_tier": x.risk_tier, "arguments": x.redacted_arguments, "reason": x.reason,
+             "created_at": x.created_at, "expires_at": x.expires_at, "may_decide": person.may_approve(x.tool_name)}
+            for x in self._queue.pending() if person.may_view(x.tool_name)][:MAX_LISTED]}
+
+    def _decide(self, person: Person, data: dict[str, Any]) -> dict[str, Any]:
+        approval_id = _name(data.get("approval_id"), "approval_id")
+        decision, note = data.get("decision"), data.get("note")
+        if decision not in ("approve", "decline"):
+            raise _Refused(400, "decision must be approve or decline")
+        if note is not None:
+            _name(note, "note")
+        try:
+            asked = self._queue.get(approval_id)
+        except KeyError:
+            asked = None
+        if asked is None or not person.may_view(asked.tool_name):
+            raise _Refused(404, "there is no such approval for you")
+        if not person.may_approve(asked.tool_name):
+            _log.warning("decision service: %r tried to decide %s without a role for it", person.name, asked.tool_name)
+            raise _Refused(403, "none of your roles may decide this tool")
+        try:
+            decide = self._queue.approve if decision == "approve" else self._queue.decline
+            done = decide(approval_id, approver=person.name, note=note)
+        except ValueError as exc:
+            if str(exc).startswith("self-approval"):
+                raise _Refused(403, "you can't approve a call made for you") from None
+            raise _Refused(409, "already decided or expired") from None
+        return {"approval_id": done.id, "status": done.status}
 
     # ---- transport ---------------------------------------------------------
 

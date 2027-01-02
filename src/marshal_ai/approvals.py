@@ -306,6 +306,10 @@ class QueuedApprovalHandler(ApprovalHandler):
 
     identity = "approval-queue"
 
+    @property
+    def queue(self) -> ApprovalQueue:
+        return self._queue
+
     def __init__(self, queue: ApprovalQueue, wait_seconds: float = 0.0, poll_seconds: float = 1.0) -> None:
         self._queue = queue
         self._wait = wait_seconds

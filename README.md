@@ -113,7 +113,7 @@ would have done and changes nothing.
 |---|---|---|
 | Hidden instructions make an agent leak data | Tracks when one conversation has read outsiders' text and private data, and holds the call that would send it out | [Tools](docs/tools.md) |
 | A key or personal data in a tool call, a tool's result or a prompt | Refuses it or blanks it out | [Tools](docs/tools.md) |
-| An agent does something irreversible | A person approves that exact call, once | [Tools](docs/tools.md) |
+| An agent does something irreversible | A person with the right role approves that exact call, once | [Tools](docs/tools.md) |
 | A tool server changes what its tools do after you approved it | Pins the definition and refuses the changed one | [Tools](docs/tools.md) |
 | An agent shows someone a document they may not see | Checks the person it works for, inside your vector store's own query | [Documents](docs/retrieval.md) |
 | Loops and runaway bills | Rate limits, loop breakers and budgets; across machines with Redis | [Models](docs/models.md) |

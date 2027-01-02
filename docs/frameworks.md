@@ -138,6 +138,7 @@ clients:
     token_sha256: "<digest>"
     agent_prefix: "support/"
     attributes: [role:support]
+    requests_per_minute: 600      # optional: over this, new questions get 429
 default_tier: high
 tool_tiers: {search_kb: low, issue_refund: medium}
 context_keys: [jurisdiction]
@@ -156,6 +157,11 @@ an error or a timeout, as no. The server config, not the request, decides
 which agents a client may act as, their attributes, and how risky each tool
 is. The service speaks plain HTTP on this machine only by default, so put
 TLS in a proxy in front of it.
+
+`requests_per_minute` stops one busy app from crowding out the others. It is
+counted per service process, and never refuses a report about something that
+already ran. To decide who may approve held calls, see
+[Who may approve what](tools.md#who-may-approve-what).
 
 Endpoints: `POST /v1/tools/{authorize,result,outcome}`,
 `POST /v1/models/{resolve,usage,outcome}` and `GET /healthz`. From Python,

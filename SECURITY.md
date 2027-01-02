@@ -46,6 +46,8 @@ definitions. These are the guarantees it is built and tested to keep.
 | Hidden text or a credential in what a tool returns | `SensitiveDataToolPolicy(scan_results=...)` redacts it before the model reads it; `ResultSizePolicy` withholds oversize results | `tests/test_tool_results.py` |
 | Limits that reset with a restart or multiply with workers | One `StateStore` behind every limit (SQLite or Redis); a store that can't be reached is a denial | `tests/test_state.py` |
 | Spend hidden in streaming, raw or async calls | Usage is recorded from every kind of response, estimated when the provider sends none | `tests/test_streaming.py` |
+| Someone approving what they shouldn't | With the decision service, each approver signs in with their own token and roles say which tools they may decide; agents can't approve, and nobody approves a call made for them. **A local queue file has no sign-in:** the name is taken as typed, and whoever can write the file can forge a decision | `tests/test_people.py` |
+| One connected app crowding out the rest | `requests_per_minute` per client, connection and time limits; counted per process | `tests/test_people.py`, `tests/test_service.py` |
 | A standing approval used for more than it was meant for | Grants are bound to one agent, tool and argument range, expire within 24 hours and have a use count; they never override a denial | `tests/test_grants.py` |
 | Forged or over-reaching decision-service clients | Per-client tokens stored as digests; the server config decides which agents a client may act as and every tool's tier | `tests/test_service.py` |
 | A hijacked agent that keeps trying | `detect` and `contain` quarantine the actor, with a cap, a never-list and a dry run by default | `tests/test_defend.py` |

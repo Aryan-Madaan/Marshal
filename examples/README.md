@@ -20,6 +20,7 @@ None needs an API key or a paid account.
 
 - [tool_governance_example.py](tool_governance_example.py): allow, refuse, ask a person, and hide arguments
 - [approval_queue_example.py](approval_queue_example.py): approvals that don't block a terminal
+- [approver_roles_example.py](approver_roles_example.py): who may approve what, each with their own sign-in
 - [grants_example.py](grants_example.py): one bounded approval instead of twenty clicks
 - [tool_results_example.py](tool_results_example.py): remove leaked keys and hidden text from results
 - [tool_reliability_example.py](tool_reliability_example.py): pause a tool that keeps failing

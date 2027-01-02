@@ -121,7 +121,7 @@ would have done and changes nothing.
 |---|---|---|
 | Hidden instructions make an agent leak data | Tracks when one conversation has read outsiders' text and private data, and holds the call that would send it out | [Tools](docs/tools.md) |
 | A key or personal data in a tool call, a tool's result or a prompt | Refuses it or blanks it out | [Tools](docs/tools.md) |
-| An agent does something irreversible | A person approves that exact call, once | [Tools](docs/tools.md) |
+| An agent does something irreversible | A person with the right role approves that exact call, once | [Tools](docs/tools.md) |
 | A tool server changes what its tools do after you approved it | Pins the definition and refuses the changed one | [Tools](docs/tools.md) |
 | An agent shows someone a document they may not see | Checks the person it works for, inside your vector store's own query | [Documents](docs/retrieval.md) |
 | Loops and runaway bills | Rate limits, loop breakers and budgets; across machines with Redis | [Models](docs/models.md) |
@@ -1016,6 +1016,7 @@ clients:
     token_sha256: "<digest>"
     agent_prefix: "support/"
     attributes: [role:support]
+    requests_per_minute: 600      # optional: over this, new questions get 429
 default_tier: high
 tool_tiers: {search_kb: low, issue_refund: medium}
 context_keys: [jurisdiction]
@@ -1034,6 +1035,11 @@ an error or a timeout, as no. The server config, not the request, decides
 which agents a client may act as, their attributes, and how risky each tool
 is. The service speaks plain HTTP on this machine only by default, so put
 TLS in a proxy in front of it.
+
+`requests_per_minute` stops one busy app from crowding out the others. It is
+counted per service process, and never refuses a report about something that
+already ran. To decide who may approve held calls, see
+[Who may approve what](tools.md#who-may-approve-what).
 
 Endpoints: `POST /v1/tools/{authorize,result,outcome}`,
 `POST /v1/models/{resolve,usage,outcome}` and `GET /healthz`. From Python,
@@ -1170,6 +1176,34 @@ Three guarantees hold across processes:
 `wait_seconds > 0` polls instead of returning immediately, and
 `wait_for_decision()` waits without blocking an event loop. Run
 `python examples/approval_queue_example.py`.
+
+### Who may approve what
+
+With a local queue file, `--as` is a typed name and nobody checks it. To have
+each approver sign in and give them roles, run the
+[decision service](frameworks.md#agents-that-arent-written-in-python) and add
+this to its `service.yaml`:
+
+```yaml
+roles:
+  payments-lead: {approve: [issue_refund]}   # may see and decide these tools
+  auditor: {view: ["*"]}                     # may see, never decide
+people:
+  maria: {token_sha256: "<digest from marshal-ai serve-token>", roles: [payments-lead]}
+```
+
+```bash
+export MARSHAL_APPROVER_TOKEN=...      # Maria's own token
+marshal-ai approvals list https://marshal.yourcompany.example
+marshal-ai approvals approve https://marshal.yourcompany.example apr-1234
+```
+
+Nothing is allowed unless a role says so. An agent's token can't approve, a
+person's can't act as an agent, and nobody can approve a call made on their
+own behalf. For that last check, use the same name in `people` as in
+`on_behalf_of`. Only the service should be able to write the queue file:
+anyone who can write it can forge a decision. Run
+`python examples/approver_roles_example.py`.
 
 ## One bounded approval instead of twenty clicks
 
@@ -2980,6 +3014,8 @@ definitions. These are the guarantees it is built and tested to keep.
 | Hidden text or a credential in what a tool returns | `SensitiveDataToolPolicy(scan_results=...)` redacts it before the model reads it; `ResultSizePolicy` withholds oversize results | `tests/test_tool_results.py` |
 | Limits that reset with a restart or multiply with workers | One `StateStore` behind every limit (SQLite or Redis); a store that can't be reached is a denial | `tests/test_state.py` |
 | Spend hidden in streaming, raw or async calls | Usage is recorded from every kind of response, estimated when the provider sends none | `tests/test_streaming.py` |
+| Someone approving what they shouldn't | With the decision service, each approver signs in with their own token and roles say which tools they may decide; agents can't approve, and nobody approves a call made for them. **A local queue file has no sign-in:** the name is taken as typed, and whoever can write the file can forge a decision | `tests/test_people.py` |
+| One connected app crowding out the rest | `requests_per_minute` per client, connection and time limits; counted per process | `tests/test_people.py`, `tests/test_service.py` |
 | A standing approval used for more than it was meant for | Grants are bound to one agent, tool and argument range, expire within 24 hours and have a use count; they never override a denial | `tests/test_grants.py` |
 | Forged or over-reaching decision-service clients | Per-client tokens stored as digests; the server config decides which agents a client may act as and every tool's tier | `tests/test_service.py` |
 | A hijacked agent that keeps trying | `detect` and `contain` quarantine the actor, with a cap, a never-list and a dry run by default | `tests/test_defend.py` |

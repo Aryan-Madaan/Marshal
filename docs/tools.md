@@ -125,6 +125,34 @@ Three guarantees hold across processes:
 `wait_for_decision()` waits without blocking an event loop. Run
 `python examples/approval_queue_example.py`.
 
+### Who may approve what
+
+With a local queue file, `--as` is a typed name and nobody checks it. To have
+each approver sign in and give them roles, run the
+[decision service](frameworks.md#agents-that-arent-written-in-python) and add
+this to its `service.yaml`:
+
+```yaml
+roles:
+  payments-lead: {approve: [issue_refund]}   # may see and decide these tools
+  auditor: {view: ["*"]}                     # may see, never decide
+people:
+  maria: {token_sha256: "<digest from marshal-ai serve-token>", roles: [payments-lead]}
+```
+
+```bash
+export MARSHAL_APPROVER_TOKEN=...      # Maria's own token
+marshal-ai approvals list https://marshal.yourcompany.example
+marshal-ai approvals approve https://marshal.yourcompany.example apr-1234
+```
+
+Nothing is allowed unless a role says so. An agent's token can't approve, a
+person's can't act as an agent, and nobody can approve a call made on their
+own behalf. For that last check, use the same name in `people` as in
+`on_behalf_of`. Only the service should be able to write the queue file:
+anyone who can write it can forge a decision. Run
+`python examples/approver_roles_example.py`.
+
 ## One bounded approval instead of twenty clicks
 
 A grant lets a person approve a narrow slice of work in advance: one agent,

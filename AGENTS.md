@@ -21,6 +21,8 @@ All code is in `src/marshal_ai/`.
 | `integrations/` | Framework hooks and SDK patching |
 | `audit.py`, `sinks*.py`, `otel.py` | The audit trail |
 | `state.py` | Where limits are counted |
+| `service.py`, `people.py`, `gateway/` | Decision service, approver roles, no-code gateways |
+| `workflow/`, `ui/` | Agent map, risk review, export, visual builder |
 | `connectors/`, `adapters.py` | Vector stores |
 | `cli.py` | Every `marshal-ai` command |
 | `scan.py`, `defend.py`, `logs.py`, `redteam.py`, `replay.py` | Checking projects, trails and rules |

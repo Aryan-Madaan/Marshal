@@ -155,6 +155,9 @@ def cmd_tail(args: argparse.Namespace) -> None:
 def cmd_approvals(args: argparse.Namespace) -> None:
     from marshal_ai.approvals import ApprovalQueue
 
+    if args.path.startswith(("https://", "http://")):
+        _service_approvals(args)
+        return
     queue = ApprovalQueue(args.path)
     try:
         if args.action == "list":
@@ -179,6 +182,33 @@ def cmd_approvals(args: argparse.Namespace) -> None:
         print(_terminal_safe(f"{result.id} {result.status} by {result.decided_by}"))
     finally:
         queue.close()
+
+
+def _service_approvals(args: argparse.Namespace) -> None:
+    """Through a decision service, which checks who is asking and their roles."""
+    from marshal_ai.people import ApprovalsClient
+
+    if args.approver:
+        raise SystemExit("--as is for a local file; a service knows you by your token")
+    try:
+        client = ApprovalsClient(args.path, os.environ.get("MARSHAL_APPROVER_TOKEN", ""))
+        if args.action == "list":
+            pending = client.pending()
+            if not pending:
+                print("no pending approvals")
+            for item in pending:
+                chain = f" for {'/'.join(item['on_behalf_of'])}" if item["on_behalf_of"] else ""
+                print(_terminal_safe(
+                    f"{item['approval_id']}  {item['tool']}  by {item['principal']}{chain}  tier={item['risk_tier']}  "
+                    f"args={item['arguments']}  why: {item['reason'] or 'not recorded'}"
+                    + ("" if item["may_decide"] else "  (view only)")))
+            return
+        if not args.id:
+            raise SystemExit("approve/decline need an approval id")
+        done = client.decide(args.id, args.action == "approve", args.note)
+        print(_terminal_safe(f"{done['approval_id']} {done['status']}"))
+    except (ValueError, KeyError, TypeError) as exc:
+        raise SystemExit(_terminal_safe(str(exc)))
 
 
 def _print_safe_lines(text: str) -> None:
@@ -1079,7 +1109,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     approvals_parser = subparsers.add_parser("approvals", help="Review a marshal_ai.approvals queue")
     approvals_parser.add_argument("action", choices=["list", "approve", "decline"])
-    approvals_parser.add_argument("path", help="Path to the ApprovalQueue database")
+    approvals_parser.add_argument("path", help="The queue's file, or a decision service's address (your token in "
+                                  "MARSHAL_APPROVER_TOKEN)")
     approvals_parser.add_argument("id", nargs="?", help="Approval id (approve/decline)")
     approvals_parser.add_argument("--as", dest="approver", help="Who is deciding (recorded in the audit trail)")
     approvals_parser.add_argument("--note", default=None, help="Optional note recorded with the decision")
