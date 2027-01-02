@@ -8,7 +8,8 @@ An AI agent reads things strangers wrote, holds keys to your systems, and
 acts on its own. One hidden instruction in an email or a web page can turn
 it against you. Marshal sits between the agent and everything it can touch:
 documents, tools, models and other agents. It decides what is allowed, asks
-a person when it should, and keeps a record that shows if anyone edited it.
+a person when it should, and keeps a record. Store its checkpoint elsewhere
+and later edits show.
 
 You don't need a security team to start.
 
@@ -78,9 +79,9 @@ would have done and changes nothing.
 | An agent does something irreversible | A person approves that exact call, once | [Tools](docs/tools.md) |
 | A tool server changes what its tools do after you approved it | Pins the definition and refuses the changed one | [Tools](docs/tools.md) |
 | An agent shows someone a document they may not see | Checks the person it works for, inside your vector store's own query | [Documents](docs/retrieval.md) |
-| Loops and runaway bills | Rate limits, loop breakers and budgets that hold across machines | [Models](docs/models.md) |
+| Loops and runaway bills | Rate limits, loop breakers and budgets; across machines with Redis | [Models](docs/models.md) |
 | Data processed in the wrong country, or kept too long | Routes by jurisdiction and retention terms, or refuses | [Models](docs/models.md) |
-| A hijacked agent keeps trying | Detects the pattern and quarantines the agent | [Detect](docs/detect-and-contain.md) |
+| A hijacked agent keeps trying | Detects the pattern and, if you turn it on, stops the agent | [Detect](docs/detect-and-contain.md) |
 | Someone breaks into a cloud account or server | Reads the logs you export from AWS, Azure, Google Cloud, GitHub and Linux, and tells you what to do first | [Detect](docs/detect-and-contain.md) |
 | Someone edits the log afterwards | Hash-chained trail, with anchors you keep elsewhere | [Audit](docs/audit-and-compliance.md) |
 | A rule change reopens a hole | Replays known attacks and last week's traffic against the new rules | [Policy files](docs/policy-files.md) |

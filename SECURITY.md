@@ -28,7 +28,7 @@ definitions. These are the guarantees it is built and tested to keep.
 | MCP rug pulls and tool shadowing | `MCPToolPins` hashes each tool's model-visible definition; changed or shadowing tools are hidden and refused | `tests/test_mcp.py` |
 | Data exfiltration through an agent (the "lethal trifecta") | `LethalTrifectaPolicy` tracks flow labels across retrieval and tool calls; `EgressPolicy` allowlists destinations | `tests/test_flow.py`, `tests/test_egress.py` |
 | Confused deputy (agent acting for a user) | `DelegatedPolicy` requires every hop of the delegation chain to be allowed | `tests/test_delegation.py` |
-| Calls that bypass SDK patching | Every model-call entry point is patched (create, parse, stream, Responses API, beta), verified against the real SDKs | `tests/test_integrations_coverage.py` |
+| Calls that bypass SDK patching | The chat and text-generation calls of the OpenAI, Anthropic and Google SDKs are patched (create, parse, stream, Responses API, beta). **Not covered by `enable()` yet: embeddings, images, audio, batches and legacy completions** | `tests/test_integrations_coverage.py` |
 | Audit-log tampering | `SQLiteAuditSink` hash chain; `anchor()` plus `verify(anchor=...)` also detects truncation and rollback | `tests/test_sinks.py` |
 | Secrets leaking into the audit trail | Entries store detector names, host names and counts, never matched text, URLs or exception messages | throughout |
 | Terminal escape injection via the CLI | Control, bidi and tag characters are escaped before printing | `tests/test_cli.py` |
@@ -91,8 +91,9 @@ Stated limits, so nobody relies on something that isn't there:
   fresh id under it, which starts fresh limits. `on_behalf_of` is recorded,
   not verified. Approvals aren't bound to the request context. Rejected
   requests (400, 401, 403) aren't audited, and tool results never reach it.
-- The hash chain proves a log wasn't edited in place. Without an anchor stored
-  outside the database, it can't prove the newest records weren't deleted.
+- The hash chain catches careless edits. Someone who can write the database
+  can recompute the whole chain, or delete the newest records, and only an
+  anchor kept where they can't write reveals it. JSONL trails have no chain.
   Archive checkpoints aren't signed, so the same applies to archived records.
   Upgrade every process that writes to a trail before archiving it.
 
