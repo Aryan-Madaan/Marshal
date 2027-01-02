@@ -21,6 +21,10 @@ one or the other.
 
 Schema
 ------
+An optional top-level `data_protection` section holds GDPR or DPDP rules
+for `{type: data_protection}` wrappers (`marshal_ai.data_protection`,
+examples/gdpr.yaml, examples/dpdp.yaml).
+
 Top-level keys select which governance surface(s) this file configures —
 any subset of `retrieval_policy` / `tool_policy` / `model_policy` may be
 present; an absent key means `LoadedPolicies` leaves that surface `None`
@@ -47,7 +51,7 @@ instead of silently misparsed.
             - {model: eu-hosted, requires_attribute: "region:eu"}
       wrappers:
         - {type: budget, pricing: {gpt-fast: [0.5, 1.5]}, limit_usd: 5.0}
-        - {type: residency, allowed_by_jurisdiction: {EU: {eu-hosted: adequacy_decision}}}
+        - {type: residency, allowed_by_jurisdiction: {EU: {eu-hosted: hosted_in_eea}}}
 
 Each surface is a `base` policy (required) plus an ordered `wrappers` list
 (optional, default `[]`). Wrappers apply OUTERMOST-LAST: the first entry
@@ -97,6 +101,9 @@ tool_policy (`marshal_ai.tools`):
     `failed_call_threshold` (optional int).
   - `circuit_breaker` (wrapper) -> `ToolCircuitBreakerPolicy`:
     `failure_threshold` (int), `window_seconds` (number).
+  - `data_protection` (wrapper, on all three surfaces) ->
+    `PrivacyRetrievalPolicy` / `PrivacyToolPolicy` / `PrivacyModelPolicy`: no
+    params; the rules come from the top-level `data_protection` section.
   - `jurisdictional_risk_tier` (wrapper) -> `JurisdictionalRiskTierPolicy`:
     `overrides_by_jurisdiction` (dict[str, dict[str, str]]).
   - `sensitive_data` (wrapper) -> `SensitiveDataToolPolicy`:
@@ -194,6 +201,14 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from marshal_ai.audit import AuditSink
+from marshal_ai.data_protection import (
+    ConsentSource,
+    DataProtectionRules,
+    PrivacyModelPolicy,
+    PrivacyRetrievalPolicy,
+    PrivacyToolPolicy,
+    rules_from_mapping,
+)
 from marshal_ai.models import (
     AllowAllModels,
     AllowlistModelPolicy,
@@ -432,6 +447,25 @@ _LOAD_TRACKER: contextvars.ContextVar[Optional[list[FlowTracker]]] = contextvars
 
 # The sink for the load in progress, for every built policy that records.
 _LOAD_SINK: contextvars.ContextVar[Optional[AuditSink]] = contextvars.ContextVar("marshal_load_sink", default=None)
+
+
+# The rules built from the file's `data_protection:` section, and which
+# surfaces used them.
+_LOAD_RULES: contextvars.ContextVar[Optional[tuple[DataProtectionRules, set[str]]]] = contextvars.ContextVar(
+    "marshal_load_rules", default=None
+)
+
+
+def _data_protection_builder(surface: str, wrapper: Callable[..., Any]) -> Callable[..., Any]:
+    def build(params: dict[str, Any], base: Any) -> Any:
+        _reject_unknown(params)
+        loaded = _LOAD_RULES.get()
+        if loaded is None:
+            raise PolicyConfigError("needs a top-level 'data_protection' section")
+        loaded[1].add(surface)
+        return wrapper(base, loaded[0])
+
+    return build
 
 
 def _shared_tracker() -> FlowTracker:
@@ -731,6 +765,12 @@ register_builder("model", "rate_limit", "wrapper", _build_model_rate_limit_polic
 register_builder("model", "runaway", "wrapper", _build_model_runaway_policy)
 
 
+for _surface, _wrapper in (
+    ("retrieval", PrivacyRetrievalPolicy), ("tool", PrivacyToolPolicy), ("model", PrivacyModelPolicy),
+):
+    register_builder(_surface, "data_protection", "wrapper", _data_protection_builder(_surface, _wrapper))
+
+
 def _build_step(
     config_key: str,
     surface: str,
@@ -887,6 +927,7 @@ def load_policies(
     state: Optional[StateStore] = None,
     clock: Optional[Callable[[], float]] = None,
     audit_sink: Optional[AuditSink] = None,
+    consent: Optional[ConsentSource] = None,
 ) -> LoadedPolicies:
     """Build a `LoadedPolicies` from `source` — a path (`str`/`Path`) to a
     `.json`/`.yaml`/`.yml` file, or an already-parsed `dict` (e.g. if your
@@ -904,6 +945,10 @@ def load_policies(
 
     `audit_sink` is given to every built policy that records something
     besides the guard's own decision (see "Left Python-only" above).
+
+    `consent` is your `marshal_ai.ConsentSource`, asked by the
+    `data_protection` wrappers. Without one, anything that depends on a
+    person's consent or objection is refused.
 
     Raises `PolicyConfigError` — and only ever that, wrapping anything
     more specific (`json.JSONDecodeError`, `yaml.YAMLError`, a real policy
@@ -923,6 +968,13 @@ def load_policies(
     if type(version) is not int or version != 1:
         raise PolicyConfigError(f"unsupported config 'version' {version!r} — only version 1 is supported")
 
+    rules = None
+    if "data_protection" in data:
+        try:
+            rules = (rules_from_mapping(data.pop("data_protection"), consent), set())
+        except (TypeError, ValueError) as exc:
+            raise PolicyConfigError(f"data_protection: {exc}") from exc
+
     unknown_top = set(data) - set(_SURFACE_KEYS)
     if unknown_top:
         raise PolicyConfigError(f"unknown top-level key(s) {sorted(unknown_top)}")
@@ -932,6 +984,7 @@ def load_policies(
     token = _LOAD_TRACKER.set(tracker_holder)
     state_token = _LOAD_STATE.set((state, set(), clock))
     sink_token = _LOAD_SINK.set(audit_sink)
+    rules_token = _LOAD_RULES.set(rules)
     try:
         for config_key, surface in _SURFACE_KEYS.items():
             if config_key in data:
@@ -940,6 +993,11 @@ def load_policies(
         _LOAD_TRACKER.reset(token)
         _LOAD_STATE.reset(state_token)
         _LOAD_SINK.reset(sink_token)
+        _LOAD_RULES.reset(rules_token)
+
+    # A section nothing enforces would look like protection and give none.
+    if rules is not None and not rules[1]:
+        raise PolicyConfigError("data_protection: no policy has a {type: data_protection} wrapper")
 
     canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
     return LoadedPolicies(

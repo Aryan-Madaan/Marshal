@@ -55,8 +55,8 @@ ROUTES = {
 # enforces it deterministically at every call; see ResidencyPolicy's
 # docstring (marshal_ai/models.py) for why that split matters.
 ALLOWED_BY_JURISDICTION = {
-    "EU": {"eu-deployment": "adequacy_decision"},
-    "IN": {"in-deployment": "dpdp_section_16"},
+    "EU": {"eu-deployment": "hosted_in_eea"},
+    "IN": {"in-deployment": "hosted_in_india"},
 }
 
 

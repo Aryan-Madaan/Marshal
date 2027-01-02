@@ -100,4 +100,4 @@ model_policy:
         US:
           gpt-fast: internal_processing
         EU:
-          eu-hosted: adequacy_decision
+          eu-hosted: hosted_in_eea

@@ -1375,3 +1375,25 @@ scenario.
   secrets; only the fields a rule uses are kept.
 - **An unread file is a problem, not a silence.** Otherwise a format change
   at a vendor would look like a quiet week.
+
+## GDPR and DPDP checks (`marshal_ai.data_protection`)
+
+**The caller states what Marshal can't see, and silence is a refusal.** Purpose,
+categories, children and uses have no default. `processing()` is a context
+variable so that framework integrations, which pass no context, can be covered;
+work moved to a new thread loses it and is refused.
+
+**One rule set, three thin wrappers.** `DataProtectionRules` judges; the tool,
+model and retrieval wrappers only translate. They apply the base decision first
+and can only tighten it.
+
+**One rule set per law.** The laws differ in kind (GDPR permits transfers by
+mechanism, DPDP restricts countries; DPDP has no legitimate-interests basis), so
+a file names one law and a deployment under both stacks two wrappers.
+
+**Country lists live in the policy file, not in code**, so that an adequacy
+decision being struck down or a country being restricted is a config change.
+
+**Not built:** deleting data (Marshal doesn't hold it), notices, rights
+requests, breach notifications, Article 49 derogations. See
+`docs/privacy-laws.md`.

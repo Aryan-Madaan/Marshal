@@ -88,8 +88,8 @@ routes = {
 policy = ResidencyPolicy(
     AllowlistModelPolicy(routes),
     allowed_by_jurisdiction={
-        "EU": {"eu-deployment": "adequacy_decision"},
-        "IN": {"in-deployment": "dpdp_section_16"},
+        "EU": {"eu-deployment": "hosted_in_eea"},
+        "IN": {"in-deployment": "hosted_in_india"},
     },
 )
 guard = ModelGuard(policy=policy)
@@ -99,7 +99,7 @@ alice = Principal(id="alice")
 # the same principal can make calls covering different jurisdictions
 model = guard.resolve(alice, "default-chat-model", context={"jurisdiction": "EU"})
 # "eu-deployment" — the one candidate actually permitted for EU-governed data,
-# and the audit trail records *why*: "...via 'adequacy_decision'"
+# and the audit trail records *why*: "...via 'hosted_in_eea'"
 
 guard.resolve(alice, "default-chat-model", context={"jurisdiction": "TH"})
 # raises ModelCallDenied — no candidate covers Thailand yet. Fails closed,
@@ -107,8 +107,8 @@ guard.resolve(alice, "default-chat-model", context={"jurisdiction": "TH"})
 ```
 
 `allowed_by_jurisdiction` maps jurisdiction → `{deployment: mechanism}` — the
-mechanism string (an adequacy decision, a signed SCC, a BCR, a
-certification) is what makes that pairing lawful, and it's what lands in
+mechanism string records your reason for the pairing (hosted in the region,
+an adequacy decision, SCCs, BCRs), and it's what lands in
 the audit trail's reason alongside the jurisdiction and the resolved
 deployment, not just the allow/deny outcome. That mapping is a decision
 only your data controller/fiduciary can make (GDPR calls the role
@@ -120,6 +120,12 @@ mechanism is still real; keep it in sync with your actual DPA. Pass an
 optional `context={"controller": "..."}` too, purely for audit
 traceability back to whichever entity's instructions this config encodes.
 Run `python examples/residency_example.py` for a fuller walkthrough.
+
+A deployment inside the region is not a transfer, so it needs no adequacy
+decision. India's DPDP Act has no transfer mechanisms: s.16 lets the
+government restrict countries (none notified on 2027-01-02, and s.16 applies
+from 13 May 2027). For purpose, consent, children and transfer checks, see
+[privacy laws](privacy-laws.md).
 
 ## Data-retention control
 

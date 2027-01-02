@@ -1,0 +1,83 @@
+# EU GDPR checks for an AI agent. A starting point to edit, not a finished
+# policy and not legal advice: the purposes, bases, vendors and countries below
+# are made up, and your controller has to decide the real ones.
+# docs/privacy-laws.md says which duties this helps with and which it cannot.
+#
+#   marshal-ai redteam examples/gdpr.yaml --send-external send_email \
+#     --read-untrusted fetch_url --read-private query_crm --destructive delete_account
+#
+# Each call has to say what personal data it touches (`processing(...)` or
+# context["personal_data"]). Consent purposes need your ConsentSource:
+# load_policies(path, consent=...). Without one they are refused.
+version: 1
+
+data_protection:
+  law: gdpr
+  purposes:
+    customer_support:
+      basis: contract                      # Art. 6(1)(b)
+      categories: [identity, contact, order_history, communications]
+    product_news:
+      basis: consent                       # Art. 6(1)(a); withdrawal stops it
+      categories: [identity, contact]
+    fraud_prevention:
+      basis: legitimate_interests          # Art. 6(1)(f); people can object (Art. 21)
+      assessment: LIA-2026-004             # your written three-step test
+      categories: [identity, financial, online_identifier, behavioural]
+    sick_leave:
+      basis: legal_obligation              # Art. 6(1)(c)
+      special_condition: b                 # Art. 9(2)(b), needed for health data
+      categories: [identity, employment, health]
+  # Every tool and model that touches personal data, and where it takes it.
+  recipients:
+    query_crm: {country: DE}
+    read_hr_record: {country: IE}
+    fetch_url: {country: DE}
+    delete_account: {country: DE}
+    send_email: {country: US, mechanism: data_privacy_framework}  # only if the vendor is certified
+    eu-hosted: {country: FR}
+    us-hosted: {country: US, mechanism: scc}   # signed SCCs plus your transfer assessment
+  # Art. 45 adequacy decisions, as listed by the European Commission, checked
+  # 2027-01-02. Keep this current. The US is not here: its decision covers
+  # certified companies only (say data_privacy_framework on the recipient).
+  # Canada's covers commercial organisations only.
+  adequate_countries: [AD, AR, BR, CA, CH, FO, GB, GG, IL, IM, JE, JP, KR, NZ, UY]
+  decision_tools: [update_credit_limit]    # always held for a person (Art. 22)
+
+tool_policy:
+  base:
+    type: risk_tier
+    tiers: {low: allow, medium: require_approval, high: deny}
+  wrappers:
+    - type: rate_limit
+      max_calls: 100
+      window_seconds: 60
+    - type: egress
+      allowed_hosts: ["ourcompany.example", "*.ourcompany.example"]
+    - type: lethal_trifecta
+      tool_capabilities:
+        fetch_url: [untrusted_content]
+        query_crm: [private_data]
+        send_email: [external_communication]
+    - type: runaway_agent
+      identical_call_threshold: 10
+      window_seconds: 60
+    - type: sensitive_data
+      scan_results: credentials
+    - type: data_protection                # outermost: it only ever tightens
+
+model_policy:
+  base:
+    type: allowlist
+    routes:
+      default-chat-model:
+        - model: eu-hosted
+        - model: us-hosted
+  wrappers:
+    - type: data_protection
+
+retrieval_policy:
+  base: {type: attribute, default: allow}
+  wrappers:
+    - type: delegated
+    - type: data_protection

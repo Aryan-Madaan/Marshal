@@ -2,8 +2,9 @@
 no new state, no raw secrets, nothing that isn't already sitting in the
 audit trail every guard already writes to.
 
-Two reports, tied to two specific obligations that become binding for
-high-risk AI systems under the EU AI Act on 2026-08-02:
+Two reports. The second matches obligations for high-risk AI systems under
+the EU AI Act, which Regulation (EU) 2026/1744 postponed: they apply from
+2027-12-02 (Annex III systems) and 2028-08-02 (Annex I), not 2026-08-02.
 
   - `cross_border_data_flow_report` — the tangible artifact behind
     Marshal's "the model call *is* the transfer" thesis (see

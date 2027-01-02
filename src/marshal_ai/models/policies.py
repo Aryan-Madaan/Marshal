@@ -229,13 +229,14 @@ class ResidencyPolicy(ModelPolicyWrapper):
     principal's own attributes should encode.
 
     `allowed_by_jurisdiction` maps jurisdiction -> {deployment name ->
-    transfer mechanism}, e.g. `{"EU": {"eu-deployment": "adequacy_decision"},
+    transfer mechanism}, e.g. `{"EU": {"eu-deployment": "hosted_in_eea"},
     "TH": {"th-deployment": "scc_2024_module2"}}`. The mechanism string
     isn't decoration: "is this transfer allowed" and "under what
     documented legal basis is it allowed" are different questions with
-    different audit requirements (GDPR Article 46 and Thailand's PDPA
-    Section 29 both require an actual documented safeguard, not just a
-    country that happens to be permissible), and the mechanism is what
+    different audit requirements (under GDPR Chapter V a transfer needs an
+    adequacy decision, an Article 46 safeguard or an Article 49 derogation;
+    India's DPDP Act s.16 instead restricts notified countries and grants
+    no mechanism at all), and the mechanism is what
     lands in the audit trail's `reason` field alongside the jurisdiction
     and the resolved deployment — recording *why* a transfer was lawful,
     not just that it was allowed.

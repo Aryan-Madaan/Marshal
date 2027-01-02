@@ -37,8 +37,8 @@ ROUTES = {
 # call for you. Deliberately narrow: no candidate covers Thailand yet.
 # jurisdiction -> {deployment: transfer mechanism}
 ALLOWED_BY_JURISDICTION = {
-    "EU": {"eu-deployment": "adequacy_decision"},
-    "IN": {"in-deployment": "dpdp_section_16"},
+    "EU": {"eu-deployment": "hosted_in_eea"},
+    "IN": {"in-deployment": "hosted_in_india"},
 }
 
 # deployment -> days of retention its vendor agreement actually specifies.

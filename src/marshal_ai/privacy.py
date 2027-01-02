@@ -24,6 +24,10 @@ holder can recompute a pseudonym to look someone up (`pseudonym_for`,
 table, there is nothing to steal that maps pseudonyms back. Keep the key
 in a secrets manager; rotating it starts a new pseudonym space.
 
+Pseudonymous data is still personal data under GDPR (Art. 4(5), Recital
+26): this is a safeguard, not anonymisation, and erasure and retention
+duties still apply to the trail.
+
 Stated limit: this protects identifiers, not content. Free-text fields a
 policy writes (a reason that quotes a value, a retrieval query) are
 stored as-is; Marshal's own reasons name no caller or operator, but a

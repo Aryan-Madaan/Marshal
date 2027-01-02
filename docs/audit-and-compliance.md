@@ -96,6 +96,13 @@ write to one SQLite trail. Upgrade all of them before you archive.
 `PostgresAuditSink` needs the `pgvector` extra (for psycopg) and has no
 `archive()`.
 
+Before you delete anything, check the minimum you must keep. India's DPDP
+Rules 6(1)(e) and 8(3) set one year for processing logs (from 13 May 2027),
+so the 180 days above is too short to delete after. The EU AI Act's six
+months (Art. 26(6)) applies to high-risk systems from 2 December 2027. The
+GDPR sets no number: keep logs only as long as you need them. See
+[privacy laws](privacy-laws.md).
+
 ## Serious-incident reports (EU AI Act Article 73)
 
 ```python
@@ -106,6 +113,10 @@ incident = record_incident(sink, Principal("dpo@company"), title="...", category
                            description="...", role="deployer", affected_principals=("agent-7",))
 print(render_incident_markdown(serious_incident_report(sink, incident.incident_id)))
 ```
+
+The high-risk obligations, Article 73 reporting of high-risk systems among
+them, apply from 2 December 2027 (Annex III) and 2 August 2028 (Annex I)
+since Regulation (EU) 2026/1744.
 
 Marshal never declares an incident on its own; that's a legal judgment.
 It surfaces signals, records the human declaration (and the awareness
