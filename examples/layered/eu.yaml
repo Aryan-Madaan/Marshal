@@ -1,0 +1,14 @@
+# EU matters only. It says what it cares about and allows the rest, which the
+# other layers still decide. Owned by the privacy team.
+version: 1
+tool_policy:
+  base:
+    type: risk_tier
+    tiers: {high: require_approval}
+    default: allow
+model_policy:
+  base:
+    type: allowlist
+    routes:
+      chat:
+        - {model: fast-eu}

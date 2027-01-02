@@ -1,0 +1,31 @@
+# Three sets of rules at once. Every layer that applies must agree, so the
+# strictest answer wins. See docs/layers.md, and ask which rules apply with:
+#
+#   marshal-ai explain issue_refund --policy examples/layered/policies.yaml \
+#     --agent refund-bot --tier high --jurisdiction EU
+version: 1
+
+layers:
+  - name: company
+    file: company.yaml
+
+  - name: eu
+    file: eu.yaml
+    applies_to: {jurisdictions: [EU]}      # also applies when a call doesn't say
+
+  - name: payments
+    file: payments.yaml
+    applies_to: {agents: [refund-bot]}
+    exceptions_allowed: true               # without this, nobody can loosen it
+
+# One agent, one tool, one layer, an end date. The company and EU layers, and
+# the payments layer's own limits, still apply.
+exceptions:
+  - id: refund-backlog
+    layer: payments
+    agent: refund-bot
+    tool: issue_refund
+    outcome: require_approval
+    approved_by: "head of payments"
+    reason: "January backlog"
+    expires: 2027-01-31

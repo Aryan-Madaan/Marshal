@@ -21,6 +21,10 @@ one or the other.
 
 Schema
 ------
+A file can hold `layers` (and `exceptions`) instead of rules: several rule
+files at once, each for some agents, teams or places. See
+`marshal_ai.layers`.
+
 An optional top-level `data_protection` section holds GDPR or DPDP rules
 for `{type: data_protection}` wrappers (`marshal_ai.data_protection`,
 examples/gdpr.yaml, examples/dpdp.yaml). `ai_act` is the same for the EU AI Act.
@@ -200,6 +204,7 @@ from __future__ import annotations
 import contextvars
 import hashlib
 import json
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -231,6 +236,14 @@ from marshal_ai.models import (
     RetentionPolicy,
 )
 from marshal_ai.egress import EgressAllowlist, EgressPolicy
+from marshal_ai.layers import (
+    ExceptionToolPolicy,
+    Layer,
+    LayeredModelPolicy,
+    LayeredPolicy,
+    LayeredToolPolicy,
+    read_layers,
+)
 from marshal_ai.flow import FlowLabelingPolicy, FlowTracker, LethalTrifectaPolicy
 from marshal_ai.policy import (
     AllowAll,
@@ -444,6 +457,9 @@ def _state_args(params: dict[str, Any], default_name: str) -> dict[str, Any]:
     state, taken, clock = _LOAD_STATE.get((None, set(), None))
     if state is None:
         return {} if clock is None else {"state": InMemoryState(clock=clock)}
+    layer = _LOAD_LAYER.get()
+    if layer:  # two layers may each have a limit of the same type
+        name = f"{layer}/{name}"
     if name in taken:
         raise PolicyConfigError(f"state name {name!r} is used twice — give each policy its own 'name'")
     taken.add(name)
@@ -455,6 +471,10 @@ def _state_args(params: dict[str, Any], default_name: str) -> dict[str, Any]:
 _LOAD_TRACKER: contextvars.ContextVar[Optional[list[FlowTracker]]] = contextvars.ContextVar(
     "marshal_load_tracker", default=None
 )
+
+
+# The name of the layer being built, when the file has `layers:`.
+_LOAD_LAYER: contextvars.ContextVar[str] = contextvars.ContextVar("marshal_load_layer", default="")
 
 
 # The sink for the load in progress, for every built policy that records.
@@ -857,7 +877,7 @@ def _build_step(
         raise PolicyConfigError(f"{config_key}.{step_path} (type {type_name!r}): {exc}") from exc
 
 
-def _build_surface(config_key: str, surface: str, spec: Any) -> Any:
+def _build_surface(config_key: str, surface: str, spec: Any, around_base: Optional[Callable[[Any], Any]] = None) -> Any:
     if not isinstance(spec, dict):
         raise PolicyConfigError(f"{config_key}: expected a mapping, got {type(spec).__name__}")
     spec = dict(spec)
@@ -871,6 +891,8 @@ def _build_surface(config_key: str, surface: str, spec: Any) -> Any:
         raise PolicyConfigError(f"{config_key}.wrappers: expected a list, got {type(wrappers_spec).__name__}")
 
     policy = _build_step(config_key, surface, "base", base_spec, None, "base")
+    if around_base is not None:
+        policy = around_base(policy)
     for i, wrapper_spec in enumerate(wrappers_spec):
         policy = _build_step(config_key, surface, f"wrappers[{i}]", wrapper_spec, policy, "wrapper")
     return policy
@@ -952,6 +974,110 @@ def _load_source(source: "str | Path | dict[str, Any]") -> Any:
     )
 
 
+def _check_version(version: Any) -> None:
+    # Type check first: `True == 1` and `1.0 == 1` in Python, and neither
+    # is a schema version anyone meant to write.
+    if type(version) is not int or version != 1:
+        raise PolicyConfigError(f"unsupported config 'version' {version!r} — only version 1 is supported")
+
+
+def _build_rules(data: dict[str, Any], consent: Optional[ConsentSource],
+                 around_tool_base: Optional[Callable[[Any], Any]] = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """One document's policies by surface, and its parsed rule sections."""
+    sections: dict[str, tuple[Any, set[str]]] = {}
+    for name, parse in _RULE_SECTIONS.items():
+        if name in data:
+            try:
+                sections[name] = (parse(data.pop(name), consent), set())
+            except (TypeError, ValueError) as exc:
+                raise PolicyConfigError(f"{name}: {exc}") from exc
+
+    unknown_top = set(data) - set(_SURFACE_KEYS)
+    if unknown_top:
+        raise PolicyConfigError(f"unknown top-level key(s) {sorted(unknown_top)}")
+
+    token = _LOAD_RULES.set(sections)
+    try:
+        built = {
+            surface: _build_surface(key, surface, data[key], around_tool_base if surface == "tool" else None)
+            for key, surface in _SURFACE_KEYS.items() if key in data
+        }
+    finally:
+        _LOAD_RULES.reset(token)
+
+    _check_sections_used(sections, set(built))
+    return built, {name: rules for name, (rules, _) in sections.items()}
+
+
+_LAYERED = {"retrieval": LayeredPolicy, "tool": LayeredToolPolicy, "model": LayeredModelPolicy}
+
+
+def _build_layers(data: dict[str, Any], consent: Optional[ConsentSource],
+                  clock: Optional[Callable[[], float]]) -> tuple[dict[str, Any], dict[str, Any]]:
+    if unknown := sorted(set(data) - {"layers", "exceptions"}):
+        raise PolicyConfigError(f"a file with 'layers' holds no rules of its own; move {unknown} into a layer")
+    try:
+        specs = read_layers(data["layers"], data.get("exceptions", []))
+    except ValueError as exc:
+        raise PolicyConfigError(str(exc)) from exc
+    layers: dict[str, list[Layer[Any]]] = {}
+    ai_act: dict[str, Any] = {}
+    ai_act_surfaces: set[str] = set()
+    for spec in specs:
+        rules = dict(spec.rules)
+        around = None
+        if spec.exceptions:
+            def around(base: Any, agreed: Any = spec.exceptions) -> Any:
+                return ExceptionToolPolicy(base, agreed, clock or time.time)
+        token = _LOAD_LAYER.set(spec.name)
+        try:
+            _check_version(rules.pop("version", 1))
+            built, sections = _build_rules(rules, consent, around)
+        except PolicyConfigError as exc:
+            raise PolicyConfigError(f"layer {spec.name!r}: {exc}") from exc
+        finally:
+            _LOAD_LAYER.reset(token)
+        if not built:
+            raise PolicyConfigError(f"layer {spec.name!r}: has no rules")
+        if "ai_act" in sections:
+            if ai_act:
+                raise PolicyConfigError(f"layer {spec.name!r}: declare your AI uses ('ai_act') in one layer only")
+            ai_act = {"ai_act": sections["ai_act"]}
+            ai_act_surfaces = set(built)
+        for surface, policy in built.items():
+            layers.setdefault(surface, []).append(Layer(spec.name, policy, spec.scope))
+    if ai_act and (open_to := sorted((set(layers) & {"tool", "model"}) - ai_act_surfaces)):
+        raise PolicyConfigError(f"ai_act: its layer must also hold {open_to} rules with an {{type: ai_act}} wrapper, "
+                                "because another layer does")
+    return {surface: _LAYERED[surface](found) for surface, found in layers.items()}, ai_act
+
+
+def _read_rules(source: "str | Path | dict[str, Any]") -> dict[str, Any]:
+    """The parsed file, with each layer's `file:` replaced by what it holds."""
+    raw = _load_source(source)
+    if not isinstance(raw, dict):
+        raise PolicyConfigError(f"top-level config must be a mapping, got {type(raw).__name__}")
+    if not isinstance(raw.get("layers"), list):
+        return raw
+    layers = []
+    for i, layer in enumerate(raw["layers"]):
+        if isinstance(layer, dict) and "file" in layer:
+            where = f"layers[{i}]"
+            if "policy" in layer:
+                raise PolicyConfigError(f"{where}: give 'file' or 'policy', not both")
+            if isinstance(source, dict):
+                raise PolicyConfigError(f"{where}: 'file' needs the rules to be loaded from a file; use 'policy'")
+            folder = Path(source).resolve().parent
+            name = layer["file"]
+            # Rules files get scanned in projects nobody trusts yet, so a layer can't point at the rest of the disk.
+            path = (folder / name).resolve() if isinstance(name, str) and name.isprintable() else None
+            if path is None or not path.is_relative_to(folder) or not path.is_file():
+                raise PolicyConfigError(f"{where}.file: {name!r} is not a file in this folder or below it")
+            layer = {**{k: v for k, v in layer.items() if k != "file"}, "policy": _load_source(path)}
+        layers.append(layer)
+    return {**raw, "layers": layers}
+
+
 def load_policies(
     source: "str | Path | dict[str, Any]",
     state: Optional[StateStore] = None,
@@ -987,46 +1113,20 @@ def load_policies(
     built result: the first problem found raises before anything is
     handed back to the caller.
     """
-    raw = _load_source(source)
-    if not isinstance(raw, dict):
-        raise PolicyConfigError(f"top-level config must be a mapping, got {type(raw).__name__}")
+    raw = _read_rules(source)
     data = dict(raw)
 
-    version = data.pop("version", 1)
-    # Type check first: `True == 1` and `1.0 == 1` in Python, and neither
-    # is a schema version anyone meant to write.
-    if type(version) is not int or version != 1:
-        raise PolicyConfigError(f"unsupported config 'version' {version!r} — only version 1 is supported")
-
-    sections: dict[str, tuple[Any, set[str]]] = {}
-    for name, parse in _RULE_SECTIONS.items():
-        if name in data:
-            try:
-                sections[name] = (parse(data.pop(name), consent), set())
-            except (TypeError, ValueError) as exc:
-                raise PolicyConfigError(f"{name}: {exc}") from exc
-
-    unknown_top = set(data) - set(_SURFACE_KEYS)
-    if unknown_top:
-        raise PolicyConfigError(f"unknown top-level key(s) {sorted(unknown_top)}")
-
-    built: dict[str, Any] = {}
+    _check_version(data.pop("version", 1))
     tracker_holder: list[FlowTracker] = []
     token = _LOAD_TRACKER.set(tracker_holder)
     state_token = _LOAD_STATE.set((state, set(), clock))
     sink_token = _LOAD_SINK.set(audit_sink)
-    rules_token = _LOAD_RULES.set(sections)
     try:
-        for config_key, surface in _SURFACE_KEYS.items():
-            if config_key in data:
-                built[surface] = _build_surface(config_key, surface, data[config_key])
+        built, sections = _build_layers(data, consent, clock) if "layers" in data else _build_rules(data, consent)
     finally:
         _LOAD_TRACKER.reset(token)
         _LOAD_STATE.reset(state_token)
         _LOAD_SINK.reset(sink_token)
-        _LOAD_RULES.reset(rules_token)
-
-    _check_sections_used(sections, set(built))
 
     canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
     return LoadedPolicies(
@@ -1035,5 +1135,5 @@ def load_policies(
         model_policy=built.get("model"),
         version=hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16],
         flow_tracker=tracker_holder[0] if tracker_holder else None,
-        ai_act=sections["ai_act"][0] if "ai_act" in sections else None,
+        ai_act=sections.get("ai_act"),
     )

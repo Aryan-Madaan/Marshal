@@ -31,6 +31,9 @@ stops, and prints the Python to use it with, plus a command to check the
 file again in CI. It doesn't check who an email goes to, and it doesn't cap
 your AI provider's bill.
 
+Different rules for teams, countries or agents? See
+[layers](layers.md).
+
 ## The format
 
 Keep governance rules in a reviewable, diffable file instead of

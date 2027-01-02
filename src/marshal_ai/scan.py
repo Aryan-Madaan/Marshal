@@ -1248,14 +1248,11 @@ def _uses(node: ast.AST, names: set[str]) -> bool:
 
 def _wrappers(path: Path) -> list[dict[str, Any]]:
     """The tool wrappers of a policy file that `load_policies` has already accepted."""
-    text = path.read_text(encoding="utf-8")
-    if path.suffix.lower() == ".json":
-        data = json.loads(text)
-    else:
-        import yaml
+    from marshal_ai.config import _read_rules
 
-        data = yaml.safe_load(text)  # aliases were already refused by load_policies
-    return _list(_map(data.get("tool_policy")).get("wrappers"))
+    data = _read_rules(path)
+    documents = [layer["policy"] for layer in data["layers"]] if "layers" in data else [data]
+    return [w for document in documents for w in _list(_map(document.get("tool_policy")).get("wrappers"))]
 
 
 def _user_configs() -> list[tuple[str, Path]]:

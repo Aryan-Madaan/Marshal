@@ -613,6 +613,78 @@ def cmd_redteam(args: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
+_ANSWERS = {"allow": "allowed", "deny": "refused", "require_approval": "asks a person"}
+
+
+def cmd_explain(args: argparse.Namespace) -> None:
+    """Which rules apply to one call. Nothing is run, counted or recorded."""
+    from marshal_ai.config import PolicyConfigError, load_policies
+    from marshal_ai.layers import LayerAnswer
+    from marshal_ai.models import ModelCallRequest
+    from marshal_ai.policy import Principal
+    from marshal_ai.quarantine import Quarantine, _stopped
+    from marshal_ai.setup_guide import find_settings, load_settings
+    from marshal_ai.starter import risk_tiers
+    from marshal_ai.tools import ToolCallRequest
+
+    try:
+        found = find_settings()
+        settings = load_settings(found) if found else {"policy": None, "tools": {}, "quarantine": None}
+        path = args.policy or settings["policy"]
+        if path is None:
+            raise PolicyConfigError("no rules file. Run `marshal-ai` to set one up, or add --policy policies.yaml")
+        loaded = load_policies(path)
+        policy = loaded.model_policy if args.model else loaded.tool_policy
+        if policy is None:
+            raise PolicyConfigError(f"{path} has no rules about {'models' if args.model else 'tools'}")
+        person = Principal("the person", frozenset(args.person_attribute)) if args.person_attribute else None
+        caller = Principal(args.agent, frozenset(args.attribute), person)
+        context = {"jurisdiction": args.jurisdiction} if args.jurisdiction else {}
+        stop = None
+        if settings["quarantine"] is not None:
+            stop = _stopped(Quarantine(settings["quarantine"]), caller)
+    except (PolicyConfigError, OSError, RuntimeError) as exc:
+        raise SystemExit(_terminal_safe(str(exc))) from exc
+
+    if args.model:
+        request: ModelCallRequest | ToolCallRequest = ModelCallRequest(args.name, caller, context, peek=True)
+        decide = policy.resolve
+    else:
+        listed = risk_tiers(settings["tools"]) if settings["tools"] else {}
+        tier = args.tier or listed.get(args.name, "unlisted" if listed else "low")
+        request = ToolCallRequest(args.name, {}, caller, tier, context)
+        decide = policy.evaluate
+    if hasattr(policy, "explain"):
+        answers = policy.explain(request)
+    else:
+        alone = decide(request)
+        answers = [LayerAnswer(str(path), True, "the only rules in use", alone.outcome, alone.reason)]
+    # A fresh copy: the answers above were counted by this one's limits.
+    fresh = load_policies(path)
+    final = fresh.model_policy.resolve(request) if args.model else fresh.tool_policy.evaluate(request)  # type: ignore[union-attr]
+
+    lines = [f"{_ANSWERS.get(final.outcome, 'refused').capitalize()}: {args.agent} using {args.name}"]
+    if args.model and final.outcome == "allow" and final.resolved_model != args.name:
+        lines[0] += f", which means {final.resolved_model}"
+    if stop is not None:
+        lines = [f"Refused: {args.agent} is stopped ({stop.reason}). Without the stop: "
+                 f"{_ANSWERS.get(final.outcome, 'refused')}"]
+    lines.append("")
+    for answer in answers:
+        if answer.applies:
+            lines.append(f"  {answer.layer}: {_ANSWERS.get(answer.outcome or '', 'refused')}. {answer.reason}")
+            lines.append(f"    applies: {answer.why}")
+        else:
+            lines.append(f"  {answer.layer}: doesn't apply, {answer.why}")
+    if final.outcome == "deny" and all(a.outcome in ("allow", None) for a in answers) and any(a.applies for a in answers):
+        lines.append(f"  Together: {final.reason}")
+    if not any(a.applies for a in answers):
+        lines.append("  No rules apply to this call, so it is refused.")
+    lines += ["", f"Rules version {loaded.version}. Checked with no arguments and unused limits: a real call can",
+              "still be refused for what it contains or for how many came before it."]
+    print("\n".join(_terminal_safe(line) for line in lines))
+
+
 def _load_principals(path: str):
     """`{principal id: [attributes]}` from a .json/.yaml file, for replay.
     Strict: a typo here would quietly change what the gate compares."""
@@ -967,6 +1039,19 @@ def build_parser() -> argparse.ArgumentParser:
     r_parser.add_argument("--destructive-tier", help="default: high")
     r_parser.add_argument("--default-tier", help="default: low")
     r_parser.set_defaults(func=cmd_redteam)
+
+    e_parser = subparsers.add_parser("explain", help="Which rules apply to one call, and what each one says")
+    e_parser.add_argument("name", help="A tool, or with --model a model name")
+    e_parser.add_argument("--agent", default="agent", help="The agent's name (default: agent)")
+    e_parser.add_argument("--attribute", action="append", default=[], metavar="KEY:VALUE",
+                          help="Something true of the agent, such as team:payments (repeatable)")
+    e_parser.add_argument("--person-attribute", action="append", default=[], metavar="KEY:VALUE",
+                          help="Something true of the person it works for, such as region:eu (repeatable)")
+    e_parser.add_argument("--jurisdiction", help="Whose law covers this call, such as EU")
+    e_parser.add_argument("--tier", help="The tool's risk tier (default: from marshal.yaml, else low)")
+    e_parser.add_argument("--model", action="store_true", help="NAME is a model, not a tool")
+    e_parser.add_argument("--policy", help="Rules file (default: the one in marshal.yaml)")
+    e_parser.set_defaults(func=cmd_explain)
 
     p_parser = subparsers.add_parser("replay", help="What a changed policy file would do to recorded traffic")
     p_parser.add_argument("path", help="audit.jsonl or audit.db")

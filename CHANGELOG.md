@@ -21,6 +21,13 @@ Marshal is in alpha: the API can change between versions.
 
 ## Releases
 
+- **v0.33** Company, team, country and agent rules work together as
+  `layers:`. The strictest answer wins, unknown facts count as covered, and
+  the only way to loosen a rule is a named, expiring exception in a layer
+  that permits them. `marshal-ai explain` shows which rules apply to a call
+  and what each says. `load_project` takes `attributes`, and `run_tool` takes
+  `on_behalf_of` and `context`; a project with an `ai_act:` section runs its
+  start checks.
 - **v0.32** `marshal-ai machine` checks installed software, lock files and
   container parts lists for known holes and retired versions. Data-protection
   rules for EU GDPR and India's DPDP Act. An `ai_act:` section

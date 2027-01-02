@@ -1,0 +1,8 @@
+# The refund agent. Owned by the payments team.
+version: 1
+tool_policy:
+  base:
+    type: risk_tier
+    tiers: {low: allow, medium: require_approval, high: deny}
+  wrappers:
+    - {type: rate_limit, max_calls: 5, window_seconds: 3600}

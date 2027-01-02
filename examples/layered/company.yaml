@@ -1,0 +1,19 @@
+# Everyone, always. Owned by the security team.
+version: 1
+tool_policy:
+  base:
+    type: risk_tier
+    tiers: {low: allow, medium: require_approval, high: require_approval}
+    default: deny
+  wrappers:
+    - {type: rate_limit, max_calls: 100, window_seconds: 60}
+    - {type: egress, allowed_hosts: ["ourcompany.example", "*.ourcompany.example"]}
+    - {type: runaway_agent, identical_call_threshold: 10, window_seconds: 60}
+    - {type: sensitive_data, scan_results: true}
+model_policy:
+  base:
+    type: allowlist
+    routes:
+      chat:
+        - {model: fast-us}
+        - {model: fast-eu}

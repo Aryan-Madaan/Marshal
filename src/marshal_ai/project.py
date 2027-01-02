@@ -23,7 +23,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, JSONLAuditSink, register_entry_type
@@ -88,23 +88,32 @@ class Project:
     risk_tiers: dict[str, str]
     agent: str = "agent"
     approval_handler: Optional[ApprovalHandler] = None
+    attributes: frozenset[str] = frozenset()
 
-    def run_tool(self, conversation_id: str, function: Callable[..., Any], name: str, arguments: dict[str, Any]) -> Any:
+    def run_tool(self, conversation_id: str, function: Callable[..., Any], name: str, arguments: dict[str, Any],
+                 *, on_behalf_of: Optional[Principal] = None, context: Optional[dict[str, Any]] = None) -> Any:
         """Run one tool through the rules. Use the same `conversation_id` for a
         whole conversation: limits are counted per conversation. A tool the
-        settings file doesn't list is refused."""
+        settings file doesn't list is refused.
+
+        `on_behalf_of` is the person the agent works for, with their
+        attributes, and `context` holds facts about this call, such as
+        `{"jurisdiction": "EU"}`. Both decide which layers of rules apply:
+        take them from your own login and records, never from the model."""
         guard = ToolGuard(
             function, policy=self.tool_policy, tool_name=name, audit_sink=self.audit_sink,
             approval_handler=self.approval_handler, policy_version=self.policies.version,
         )
-        return guard.call(Principal(f"{self.agent}/{conversation_id}"), arguments, risk_tier=self.risk_tiers.get(name, "unlisted"))
+        principal = Principal(f"{self.agent}/{conversation_id}", self.attributes, on_behalf_of)
+        return guard.call(principal, arguments, risk_tier=self.risk_tiers.get(name, "unlisted"), context=context)
 
 
 def load_project(settings_file: "str | Path" = "marshal.yaml", agent: str = "agent",
-                 approval_handler: Optional[ApprovalHandler] = None) -> Project:
+                 approval_handler: Optional[ApprovalHandler] = None, attributes: Iterable[str] = ()) -> Project:
     """The project described by a settings file. File names in it are relative
     to its own folder. Give each agent its own `agent` name: it is how one is
-    stopped or recognised in the record. Raises `PolicyConfigError` if anything is missing: an
+    stopped or recognised in the record. `attributes` say what the agent is,
+    such as `team:payments`, for rules that depend on it. Raises `PolicyConfigError` if anything is missing: an
     agent must not start without its rules."""
     from marshal_ai import __version__, setup_guide, starter
 
@@ -125,8 +134,13 @@ def load_project(settings_file: "str | Path" = "marshal.yaml", agent: str = "age
     if policies.tool_policy is None:
         raise PolicyConfigError(f"{folder / settings['policy']}: has no tool_policy")
     policy = policies.tool_policy
+    stop = None
     if settings["quarantine"] is not None:
-        policy = QuarantineToolPolicy(policy, Quarantine(folder / settings["quarantine"], audit_sink=sink))
+        stop = Quarantine(folder / settings["quarantine"], audit_sink=sink)
+        policy = QuarantineToolPolicy(policy, stop)
+    if policies.ai_act is not None:
+        policies.ai_act.start(agent, audit_sink=sink, stop=stop, approvals=approval_handler)
     sink.write(StartEntry(time.time(), "marshal", __version__, code_fingerprint(), policies.version,
                           install_source().get("commit")))
-    return Project(policies, policy, sink, starter.risk_tiers(settings["tools"]), agent, approval_handler)
+    return Project(policies, policy, sink, starter.risk_tiers(settings["tools"]), agent, approval_handler,
+                   frozenset(attributes))
