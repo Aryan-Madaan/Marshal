@@ -1,4 +1,4 @@
-# Company, EU and refund-team rules together. See docs/layers.md.
+# Company, EU and refund-team rules together. See docs/guides/layers.md.
 # Check them against the map:  marshal-ai review marshal-workflow.json --policy policies.yaml
 version: 1
 

@@ -9,7 +9,7 @@ can be written in any language. You change a setting, not its code.
 Both decide with the same rules, approval queue, audit trail and
 `marshal-ai stop` as Marshal inside a Python program.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## The project folder
 

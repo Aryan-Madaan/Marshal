@@ -3,14 +3,14 @@
 Checked on 2027-01-02. For people who are not lawyers. It is not legal advice,
 and using Marshal does not by itself meet the law. Marshal helps with the
 duties named below, at the moment an agent acts. The rest stays with you.
-See the [index of laws](privacy-laws.md).
+See the [index of laws](README.md).
 
 Source: the [GDPR text](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng). It
 has applied since 25 May 2018. The EU's "Digital Omnibus" proposal to amend it
 (COM(2025) 837), including Article 22, had not been adopted.
 
-Setting it up: [how to use it](privacy-laws.md#how-to-use-it) and
-[examples/gdpr.yaml](../examples/gdpr.yaml).
+Setting it up: [how to use it](README.md#how-to-use-it) and
+[examples/gdpr.yaml](../../examples/gdpr.yaml).
 
 ## What Marshal helps with
 

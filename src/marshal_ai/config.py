@@ -1,8 +1,7 @@
 """Policy-as-config: build Marshal's existing composable policies from a
 declarative YAML/JSON file instead of Python code.
 
-Why this exists — the backlog entry this ships (see `ideas.md`): every
-policy through v0.11 is a Python object, which means a compliance reviewer
+Why this exists: a policy written only as a Python object means a compliance reviewer
 who isn't a Python engineer can't audit or propose a governance change
 without going through a PR review of application code, and a policy change
 can't be versioned/approved separately from a code deploy. This module is

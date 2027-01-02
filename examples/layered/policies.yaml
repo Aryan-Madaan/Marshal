@@ -1,5 +1,5 @@
 # Three sets of rules at once. Every layer that applies must agree, so the
-# strictest answer wins. See docs/layers.md, and ask which rules apply with:
+# strictest answer wins. See docs/guides/layers.md, and ask which rules apply with:
 #
 #   marshal-ai explain issue_refund --policy examples/layered/policies.yaml \
 #     --agent refund-bot --tier high --jurisdiction EU

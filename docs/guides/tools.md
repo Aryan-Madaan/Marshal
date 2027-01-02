@@ -2,7 +2,7 @@
 
 Every action an agent takes goes through `ToolGuard`: allowed, refused, or held for a person.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## Five-minute version
 

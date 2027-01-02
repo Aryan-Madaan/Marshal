@@ -8,42 +8,44 @@
 
 - [README.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/README.md): What Marshal does and how to start
 - [skills/add-marshal/SKILL.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/skills/add-marshal/SKILL.md): Steps for an AI tool that adds Marshal to a project
-- [docs/ai-assistants.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/ai-assistants.md): How to ask your AI tool, and what to check afterwards
+- [docs/getting-started/ai-assistants.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/getting-started/ai-assistants.md): How to ask your AI tool, and what to check afterwards
 
 ## Guides
 
-- [docs/policy-files.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/policy-files.md): Rules in YAML or JSON: format, replay, attack tests, shadow mode
-- [docs/layers.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/layers.md): Company, team, country and agent rules together, and exceptions
-- [docs/frameworks.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/frameworks.md): LangChain, OpenAI Agents, Claude Agent SDK, ADK and other languages
-- [docs/tools.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/tools.md): Tool calls: approvals, limits, results, MCP, emergency stop
-- [docs/models.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/models.md): Which models, budgets, limits and fallbacks
-- [docs/builder.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/builder.md): The visual builder: see agents as a map and add guardrails
-- [docs/workflow.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/workflow.md): The same map, review and export from the command line
-- [docs/gateway.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/gateway.md): Put Marshal in front of an agent's tools and models with no code
-- [docs/retrieval.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/retrieval.md): What an agent may read from your documents
-- [docs/extending.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/extending.md): Your own rules, stores, approvals and alerts
+- [docs/getting-started/policy-files.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/getting-started/policy-files.md): Rules in YAML or JSON: format, replay, attack tests, shadow mode
+- [docs/guides/layers.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/guides/layers.md): Company, team, country and agent rules together, and exceptions
+- [docs/guides/frameworks.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/guides/frameworks.md): LangChain, OpenAI Agents, Claude Agent SDK, ADK and other languages
+- [docs/guides/tools.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/guides/tools.md): Tool calls: approvals, limits, results, MCP, emergency stop
+- [docs/guides/models.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/guides/models.md): Which models, budgets, limits and fallbacks
+- [docs/getting-started/visual-builder.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/getting-started/visual-builder.md): The visual builder: see agents as a map and add guardrails
+- [docs/guides/workflow.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/guides/workflow.md): The same map, review and export from the command line
+- [docs/guides/gateway.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/guides/gateway.md): Put Marshal in front of an agent's tools and models with no code
+- [docs/guides/retrieval.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/guides/retrieval.md): What an agent may read from your documents
+- [docs/guides/extending.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/guides/extending.md): Your own rules, stores, approvals and alerts
 
 ## Checking and operating
 
-- [docs/scan.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/scan.md): Find problems in a project before it runs
-- [docs/machine.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/machine.md): Find known holes in installed software
-- [docs/terraform.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/terraform.md): Check a Terraform change before applying it
-- [docs/detect-and-contain.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/detect-and-contain.md): Find attacks in the record and stop the agent
-- [docs/operations.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/operations.md): Health, alerts, costs and incidents
-- [docs/audit-and-compliance.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/audit-and-compliance.md): The audit trail and reports
-- [docs/verify.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/verify.md): Check that your copy of Marshal is genuine
+- [docs/getting-started/check-a-project.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/getting-started/check-a-project.md): Find problems in a project before it runs
+- [docs/operations/installed-software.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/operations/installed-software.md): Find known holes in installed software
+- [docs/operations/terraform.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/operations/terraform.md): Check a Terraform change before applying it
+- [docs/operations/detect-and-contain.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/operations/detect-and-contain.md): Find attacks in the record and stop the agent
+- [docs/operations/running-agents.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/operations/running-agents.md): Health, alerts, costs and incidents
+- [docs/operations/audit-trail.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/operations/audit-trail.md): The audit trail and reports
+- [docs/getting-started/verify-your-copy.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/getting-started/verify-your-copy.md): Check that your copy of Marshal is genuine
 - [SECURITY.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/SECURITY.md): What Marshal defends against, and its known limits
 
 ## Laws
 
-- [docs/privacy-laws.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/privacy-laws.md): Which privacy duties Marshal helps with and which it cannot
-- [docs/gdpr.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/gdpr.md): GDPR checks
-- [docs/dpdp.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/dpdp.md): India DPDP checks
-- [docs/eu-ai-act.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/eu-ai-act.md): EU AI Act checks
+- [docs/laws/README.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/laws/README.md): Which privacy duties Marshal helps with and which it cannot
+- [docs/laws/gdpr.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/laws/gdpr.md): GDPR checks
+- [docs/laws/dpdp.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/laws/dpdp.md): India DPDP checks
+- [docs/laws/eu-ai-act.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/laws/eu-ai-act.md): EU AI Act checks
 
 ## Optional
 
 - [examples/README.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/examples/README.md): Every runnable example, by topic
 - [AGENTS.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/AGENTS.md): For changing Marshal itself
-- [DESIGN_DECISIONS.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/DESIGN_DECISIONS.md): Why it is built this way
+- [docs/README.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/README.md): Every guide, by what you want to do
+- [docs/design/README.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/design/README.md): How it is built, and why
+- [docs/project/roadmap.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/project/roadmap.md): What is next
 - [clients/CONTRACT.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/clients/CONTRACT.md): What a client in another language must do

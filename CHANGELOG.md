@@ -48,6 +48,8 @@ Marshal is in alpha: the API can change between versions.
   Faster: `import marshal_ai` takes about a sixth of the time, threads share
   disk syncs, and `verify` reads a long
   trail a page at a time (32 MB for a million records, down from 979).
+  The documentation is now grouped by what you want to do, starting at
+  [`docs/README.md`](docs/README.md); old links to `docs/` have moved.
   **Before you upgrade:** if you call a provider outside the covered SDKs, such
   as `boto3` Bedrock, name its host in `allow_ungoverned={"host:..."}` or pass
   `network_check=False` to `enable()`. `marshal-ai serve` now keeps a connection
@@ -114,4 +116,4 @@ Marshal is in alpha: the API can change between versions.
 - **v0.18** Built for extension: wrapper base classes, smaller modules and
   registration points.
 
-Earlier versions are described in [`ideas.md`](./ideas.md).
+Earlier versions are described in [the history](docs/project/history.md).

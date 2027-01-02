@@ -3,7 +3,7 @@
 Checked on 2027-01-02. For people who are not lawyers. It is not legal advice.
 Marshal does not classify your system, does not assess conformity, and using it
 does not make anything compliant. It records what you declare and holds your
-agents to it. See the [index of laws](privacy-laws.md).
+agents to it. See the [index of laws](README.md).
 
 Sources: [Regulation (EU) 2024/1689](https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng)
 as amended by [Regulation (EU) 2026/1744](https://eur-lex.europa.eu/eli/reg/2026/1744/oj/eng),
@@ -118,7 +118,7 @@ force yet**.
 | Tell people exposed to emotion recognition or biometric categorisation | 50(3) | Deployer | Same, with `emotion_or_biometric` | Telling them |
 | Disclose deep fakes, and AI text published on matters of public interest (unless a person reviews it and takes editorial responsibility) | 50(4) | Deployer | Same, with `deep_fake`, `public_interest_text` | The label |
 | Post-market monitoring | 72 | Provider, high-risk | Supplies records | The plan and analysis |
-| Report serious incidents: 15 days at most, 10 for a death, 2 for some | 73 | Provider (26(5) for deployers) | Deadlines and a draft report ([audit and compliance](audit-and-compliance.md)) | Deciding and reporting |
+| Report serious incidents: 15 days at most, 10 for a death, 2 for some | 73 | Provider (26(5) for deployers) | Deadlines and a draft report ([audit and compliance](../operations/audit-trail.md)) | Deciding and reporting |
 | Explain a significant decision to the person who asks | 86 | Deployer, Annex III except point 2 | The trail shows who approved what | Explaining the system's role |
 | Documentation, copyright policy, training data summary; more for systemic risk | 53-55 | General-purpose model provider | Nothing | All of it |
 
@@ -134,7 +134,7 @@ general-purpose models (Art. 88). People may complain to the authority (Art. 85)
 
 ## How to use it
 
-[examples/eu_ai_act.yaml](../examples/eu_ai_act.yaml) declares each AI use.
+[examples/eu_ai_act.yaml](../../examples/eu_ai_act.yaml) declares each AI use.
 
 ```python
 from marshal_ai.approvals import ApprovalQueue, QueuedApprovalHandler

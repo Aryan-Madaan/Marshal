@@ -2,7 +2,7 @@
 
 Access control on whatever your agent searches, enforced before a document reaches the model.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## Five-minute version
 

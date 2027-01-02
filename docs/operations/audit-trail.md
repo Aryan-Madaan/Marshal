@@ -2,7 +2,7 @@
 
 A record of every decision that shows when someone has edited it.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## One audit trail
 
@@ -101,7 +101,7 @@ so the 180 days above is too short to delete after. The EU AI Act's six
 months (Art. 26(6)) applies to high-risk systems from 2 December 2027
 (Annex III) or 2 August 2028 (Annex I). The
 GDPR sets no number: keep logs only as long as you need them. See
-[privacy laws](privacy-laws.md) and [the EU AI Act](eu-ai-act.md).
+[privacy laws](../laws/README.md) and [the EU AI Act](../laws/eu-ai-act.md).
 
 ## Serious-incident reports (EU AI Act Article 73)
 

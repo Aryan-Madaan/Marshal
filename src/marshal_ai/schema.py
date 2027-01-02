@@ -186,7 +186,7 @@ def _data_protection() -> Schema:
         "adequate_countries": _STRINGS, "restricted_countries": _STRINGS, "home_countries": _STRINGS,
         "localised_categories": _STRINGS, "extra_categories": _STRINGS, "decision_tools": _STRINGS,
         "show_arguments": _BOOL,
-    }, ("law", "purposes"), "Data-protection rules. See docs/privacy-laws.md.")
+    }, ("law", "purposes"), "Data-protection rules. See docs/laws/README.md.")
 
 
 def _ai_act() -> Schema:
@@ -200,7 +200,7 @@ def _ai_act() -> Schema:
         "notices": _map(_list(_enum(*ai_act.NOTICES))),
         "records": _object({key: _STRING for key in sorted(ai_act._RECORDS)}),
     }, ("name", "agents", "purpose", "role", "risk", "classified_by"))
-    return _object({"uses": _list(use)}, ("uses",), "Declared AI uses. See docs/eu-ai-act.md.")
+    return _object({"uses": _list(use)}, ("uses",), "Declared AI uses. See docs/laws/eu-ai-act.md.")
 
 
 def _layer() -> Schema:

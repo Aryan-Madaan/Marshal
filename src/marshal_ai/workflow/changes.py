@@ -118,7 +118,7 @@ def _add_budget(rules: dict[str, Any], change: dict[str, Any]) -> None:
 
 def _add_exception(rules: dict[str, Any], change: dict[str, Any]) -> None:
     if "layers" not in rules:
-        raise WorkflowError("exceptions need rules split into layers; see docs/layers.md")
+        raise WorkflowError("exceptions need rules split into layers; see docs/guides/layers.md")
     item = {key: _text(change, key)
             for key in ("id", "layer", "agent", "tool", "outcome", "approved_by", "reason", "expires")}
     rules.setdefault("exceptions", []).append(item)

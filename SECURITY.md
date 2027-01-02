@@ -129,7 +129,7 @@ Stated limits, so nobody relies on something that isn't there:
   file it used.
 - **A malicious copy of Marshal** is outside what Marshal can prevent. The
   recorded version and code fingerprint show accidents, not a copy built to
-  lie. See [how to check your copy](docs/verify.md).
+  lie. See [how to check your copy](docs/getting-started/verify-your-copy.md).
 
 ## Supply chain
 

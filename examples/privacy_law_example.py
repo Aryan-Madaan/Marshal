@@ -3,7 +3,7 @@
 The application states what Marshal cannot see (the purpose, what kind of
 data, whose, whether children are involved, what it is for) and your consent
 system answers for the people. examples/gdpr.yaml and examples/dpdp.yaml hold
-the rules. Helps with named duties; not legal advice. See docs/privacy-laws.md.
+the rules. Helps with named duties; not legal advice. See docs/laws/README.md.
 
 Run: python examples/privacy_law_example.py
 """

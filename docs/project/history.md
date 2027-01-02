@@ -1,21 +1,9 @@
-# Marshal — idea backlog
+# History
 
-Marshal is the open-source security framework for AI agents: one library, three surfaces, one shared audit
-trail: `RetrievalGuard` (document/field-level access control on any retriever),
-`ToolGuard` (risk-tiered allow/deny/require-approval on tool calls, with argument
-redaction), `ModelGuard` (logical-name model routing with governed fallback chains
-and per-principal budget enforcement). All three generalize real-world
-access-control, governance, and cross-jurisdiction compliance problems
-seen in production enterprise AI systems — not generic tutorial clones.
-`marshal_ai.sensitive` layers
-deterministic, content-based secret/PII detection across all three, plus the
-SDK-patch integration layer — a different question ("does this content contain
-a secret") from what the three surfaces answer ("is this allowed").
+What each early release added, and what building it taught us. From v0.19 on,
+see the [changelog](../../CHANGELOG.md).
 
-Import name is `marshal_ai` — `marshal` collides with a Python stdlib module, so
-that name was never usable; see the README for the full explanation.
-
-## Shipped
+[← All documentation](../README.md)
 
 - **v0.1 — `RetrievalGuard`.** Wraps any retriever, enforces document/field-level
   access control, logs every call. `AttributePolicy` (list ACL, post-filter),
@@ -683,38 +671,3 @@ keeping each surface's scope maximally narrow.
   scenarios were hard-coded tables; each now has a registration point. The
   README lists every extension point; `tests/test_extending.py` exercises
   each one as a plug-in would.
-
-- **v0.19 to v0.33** are summarised in [`CHANGELOG.md`](./CHANGELOG.md), with
-  the reasoning in `DESIGN_DECISIONS.md`.
-
-## Backlog — not started yet
-
-- **Chroma on Python 3.15.** chromadb's onnxruntime dependency has no
-  CPython 3.15 wheels (or Intel-macOS 3.14 wheels) yet, so the `[chroma]`
-  extra is empty there. Drop the marker once onnxruntime ships them.
-
-- **Messy-enterprise-data connector.** Docling handles clean PDFs/DOCX well
-  already. This targets what it doesn't: call-recording transcripts, ad-hoc
-  spreadsheets, normalized into retrieval-ready chunks with real provenance
-  metadata — the kind of long-tail, mixed-format source mix a real
-  enterprise retrieval system ends up needing to ingest.
-
-- **CrewAI as an extra**, once a CrewAI release allows `mcp>=2.3` and
-  `openai>=3`.
-
-Add more here as they come up — pain points from real work beat cold-cloned ideas.
-
-## The genuinely hard parts (worth remembering, not re-litigating)
-
-- **Latency vs. safety.** Human-in-the-loop on every risky call kills the point
-  of an agent being autonomous — needs async approval eventually (see backlog),
-  plus a tiered auto-approve-below-threshold mode for genuinely low-risk tiers.
-- **Who governs the governor.** Never let an LLM judge auto-approve a
-  high-risk tool call — the same failure mode that lets a prompt-injected agent
-  misuse a tool in the first place can talk an LLM-judge approver into
-  rubber-stamping it. High-risk needs a human or a deterministic rule, full
-  stop, never another LLM call.
-- **Composability, not a competing framework.** A thin layer around whatever
-  people already use, not a new framework to migrate onto. The moment it
-  demands a rewrite, adoption goes to zero — this is *why* the SDK-interception
-  integration path above matters more than it might look.

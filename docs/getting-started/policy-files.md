@@ -2,7 +2,7 @@
 
 Rules in a file you can read, review and test, instead of in code.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## No security team? Start here
 
@@ -32,7 +32,7 @@ file again in CI. It doesn't check who an email goes to, and it doesn't cap
 your AI provider's bill.
 
 Different rules for teams, countries or agents? See
-[layers](layers.md).
+[layers](../guides/layers.md).
 
 ## The format
 

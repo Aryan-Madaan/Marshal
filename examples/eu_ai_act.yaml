@@ -1,5 +1,5 @@
 # EU AI Act: declare each AI use, then let Marshal hold the agent to it.
-# docs/eu-ai-act.md says which duties this helps with and from when.
+# docs/laws/eu-ai-act.md says which duties this helps with and from when.
 #
 # Marshal does not classify anything. `risk`, `annex_iii`, `article_6_3` and
 # `practice` are your decisions; have someone who can read the law make them

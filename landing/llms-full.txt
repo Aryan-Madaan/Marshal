@@ -23,6 +23,7 @@ You don't need a security team to start.
 
 **[Website](https://aryan-madaan.github.io/Marshal/)** ·
 **[Product plan](https://aryan-madaan.github.io/Marshal/plan.html)** ·
+**[Documentation](https://github.com/Aryan-Madaan/marshal/blob/master/docs/README.md)** ·
 **[Changelog](https://github.com/Aryan-Madaan/marshal/blob/master/CHANGELOG.md)** · **[Known limits](https://github.com/Aryan-Madaan/marshal/blob/master/SECURITY.md)**
 
 ## Start in three steps
@@ -32,7 +33,7 @@ pip install "marshal-ai[config]"
 ```
 
 Before you install anything that guards your systems, [check that the copy
-is genuine](https://github.com/Aryan-Madaan/marshal/blob/master/docs/verify.md).
+is genuine](https://github.com/Aryan-Madaan/marshal/blob/master/docs/getting-started/verify-your-copy.md).
 
 **The easy way:** run `marshal-ai` in your agent's folder and press Enter
 three times. It checks the project, suggests rules, tests them, and prints
@@ -51,7 +52,7 @@ uses these settings, until `marshal-ai resume`.
 
 **1. Find out what is already wrong.** Reads your project on your own
 machine, sends nothing anywhere, and explains each problem and its fix in
-plain language. → [Guide](https://github.com/Aryan-Madaan/marshal/blob/master/docs/scan.md)
+plain language. → [Guide](https://github.com/Aryan-Madaan/marshal/blob/master/docs/getting-started/check-a-project.md)
 
 ```bash
 marshal-ai scan .
@@ -59,7 +60,7 @@ marshal-ai scan .
 
 **2. Put rules around your agent.** Answer a few questions about what each
 tool does. Marshal writes a commented policy file, attacks it with known
-techniques, and prints the code that uses it. → [Guide](https://github.com/Aryan-Madaan/marshal/blob/master/docs/policy-files.md)
+techniques, and prints the code that uses it. → [Guide](https://github.com/Aryan-Madaan/marshal/blob/master/docs/getting-started/policy-files.md)
 
 ```bash
 marshal-ai init policies.yaml
@@ -68,7 +69,7 @@ marshal-ai init policies.yaml
 **3. Keep watch.** Finds attacks that take several steps to see, across your
 agents, cloud accounts, code host and servers, and can stop an agent until a
 person releases it.
-→ [Guide](https://github.com/Aryan-Madaan/marshal/blob/master/docs/detect-and-contain.md)
+→ [Guide](https://github.com/Aryan-Madaan/marshal/blob/master/docs/operations/detect-and-contain.md)
 
 ```bash
 marshal-ai defend agents=audit.db aws=cloudtrail/ onprem=/var/log/auth.log    # look only
@@ -79,13 +80,13 @@ marshal-ai defend audit.db --quarantine quarantine.db --contain high    # and st
 your agent system as a map, without running your code. It shows what is risky
 and which rules apply to each call, and adds a guardrail in a few clicks. You
 see the change line by line before it is saved. It runs on your computer only.
-→ [Guide](https://github.com/Aryan-Madaan/marshal/blob/master/docs/builder.md)
+→ [Guide](https://github.com/Aryan-Madaan/marshal/blob/master/docs/getting-started/visual-builder.md)
 
 ![The visual builder: a map of agents and tools beside a list of risks](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/images/builder.png)
 
 **Using an AI coding tool?** Ask it to add Marshal, using
 [these steps](https://github.com/Aryan-Madaan/marshal/blob/master/skills/add-marshal/SKILL.md). The rules stay your decision. See
-[what to check afterwards](https://github.com/Aryan-Madaan/marshal/blob/master/docs/ai-assistants.md).
+[what to check afterwards](https://github.com/Aryan-Madaan/marshal/blob/master/docs/getting-started/ai-assistants.md).
 
 ## What it looks like in code
 
@@ -102,7 +103,7 @@ send.call(Principal("chat-1"), {"to": "ann@shop.example", "body": "..."}, risk_t
 
 Already using a framework? There are native hooks for LangChain, the Claude
 Agent SDK, OpenAI Agents SDK, Google ADK, Pydantic AI, CrewAI, Microsoft
-Agent Framework, LiteLLM, MCP and A2A. → [Guide](https://github.com/Aryan-Madaan/marshal/blob/master/docs/frameworks.md)
+Agent Framework, LiteLLM, MCP and A2A. → [Guide](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/frameworks.md)
 
 Not using Python? There are [clients](https://github.com/Aryan-Madaan/marshal/tree/master/clients) for TypeScript, Go, Rust, C,
 C++, Java and C#, and a plain HTTP service for everything else.
@@ -110,7 +111,7 @@ C++, Java and C#, and a plain HTTP service for everything else.
 **Any language, no code changes.** `marshal-ai gateway mcp -- <your MCP server>`
 puts your rules in front of an agent's tools; `marshal-ai gateway models` does
 the same for OpenAI, Anthropic and Gemini calls. An agent that can reach those
-services another way can bypass it. → [Guide](https://github.com/Aryan-Madaan/marshal/blob/master/docs/gateway.md)
+services another way can bypass it. → [Guide](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/gateway.md)
 
 Not ready to block anything? `mode="shadow"` on any guard records what it
 would have done and changes nothing.
@@ -119,25 +120,25 @@ would have done and changes nothing.
 
 | Attack or accident | What Marshal does | Guide |
 |---|---|---|
-| Hidden instructions make an agent leak data | Tracks when one conversation has read outsiders' text and private data, and holds the call that would send it out | [Tools](https://github.com/Aryan-Madaan/marshal/blob/master/docs/tools.md) |
-| A key or personal data in a tool call, a tool's result or a prompt | Refuses it or blanks it out | [Tools](https://github.com/Aryan-Madaan/marshal/blob/master/docs/tools.md) |
-| An agent does something irreversible | A person with the right role approves that exact call, once | [Tools](https://github.com/Aryan-Madaan/marshal/blob/master/docs/tools.md) |
-| A tool server changes what its tools do after you approved it | Pins the definition and refuses the changed one | [Tools](https://github.com/Aryan-Madaan/marshal/blob/master/docs/tools.md) |
-| An agent shows someone a document they may not see | Checks the person it works for, inside your vector store's own query | [Documents](https://github.com/Aryan-Madaan/marshal/blob/master/docs/retrieval.md) |
-| Loops and runaway bills | Rate limits, loop breakers and budgets; across machines with Redis | [Models](https://github.com/Aryan-Madaan/marshal/blob/master/docs/models.md) |
-| Data processed in the wrong country, or kept too long | Routes by jurisdiction and retention terms, or refuses | [Models](https://github.com/Aryan-Madaan/marshal/blob/master/docs/models.md) |
-| A hijacked agent keeps trying | Detects the pattern and, if you turn it on, stops the agent | [Detect](https://github.com/Aryan-Madaan/marshal/blob/master/docs/detect-and-contain.md) |
-| Someone breaks into a cloud account or server | Reads the logs and alerts you export from AWS, Azure, Google, Oracle and Alibaba Cloud, GitHub and Linux, and tells you what to do first | [Detect](https://github.com/Aryan-Madaan/marshal/blob/master/docs/detect-and-contain.md) |
-| A Terraform change opens a hole in your cloud | Explains the risky parts of the plan before you apply it | [Terraform](https://github.com/Aryan-Madaan/marshal/blob/master/docs/terraform.md) |
-| Your privacy and AI rules exist only on paper | Checks purpose, consent, children's data, country and your declared AI use when an agent acts, with starting points for EU GDPR, India's DPDP Act and the EU AI Act. Not legal advice | [Privacy laws and the EU AI Act](https://github.com/Aryan-Madaan/marshal/blob/master/docs/privacy-laws.md) |
-| Company, team and country rules contradict each other | Applies every rule that covers the call; the strictest answer wins, and an exception has a name and an end date | [Layers](https://github.com/Aryan-Madaan/marshal/blob/master/docs/layers.md) |
-| Software with known holes, or a retired Python or Node | Checks a computer, lock files or a container's parts list | [Installed software](https://github.com/Aryan-Madaan/marshal/blob/master/docs/machine.md) |
-| An agent has to be stopped right now | `marshal-ai stop`, recorded with who and why | [Operations](https://github.com/Aryan-Madaan/marshal/blob/master/docs/operations.md#stop-everything) |
-| Someone edits the log afterwards | Hash-chained trail, with anchors you keep elsewhere | [Audit](https://github.com/Aryan-Madaan/marshal/blob/master/docs/audit-and-compliance.md) |
-| A rule change reopens a hole | Replays known attacks and last week's traffic against the new rules | [Policy files](https://github.com/Aryan-Madaan/marshal/blob/master/docs/policy-files.md) |
+| Hidden instructions make an agent leak data | Tracks when one conversation has read outsiders' text and private data, and holds the call that would send it out | [Tools](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/tools.md) |
+| A key or personal data in a tool call, a tool's result or a prompt | Refuses it or blanks it out | [Tools](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/tools.md) |
+| An agent does something irreversible | A person with the right role approves that exact call, once | [Tools](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/tools.md) |
+| A tool server changes what its tools do after you approved it | Pins the definition and refuses the changed one | [Tools](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/tools.md) |
+| An agent shows someone a document they may not see | Checks the person it works for, inside your vector store's own query | [Documents](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/retrieval.md) |
+| Loops and runaway bills | Rate limits, loop breakers and budgets; across machines with Redis | [Models](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/models.md) |
+| Data processed in the wrong country, or kept too long | Routes by jurisdiction and retention terms, or refuses | [Models](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/models.md) |
+| A hijacked agent keeps trying | Detects the pattern and, if you turn it on, stops the agent | [Detect](https://github.com/Aryan-Madaan/marshal/blob/master/docs/operations/detect-and-contain.md) |
+| Someone breaks into a cloud account or server | Reads the logs and alerts you export from AWS, Azure, Google, Oracle and Alibaba Cloud, GitHub and Linux, and tells you what to do first | [Detect](https://github.com/Aryan-Madaan/marshal/blob/master/docs/operations/detect-and-contain.md) |
+| A Terraform change opens a hole in your cloud | Explains the risky parts of the plan before you apply it | [Terraform](https://github.com/Aryan-Madaan/marshal/blob/master/docs/operations/terraform.md) |
+| Your privacy and AI rules exist only on paper | Checks purpose, consent, children's data, country and your declared AI use when an agent acts, with starting points for EU GDPR, India's DPDP Act and the EU AI Act. Not legal advice | [Privacy laws and the EU AI Act](https://github.com/Aryan-Madaan/marshal/blob/master/docs/laws/README.md) |
+| Company, team and country rules contradict each other | Applies every rule that covers the call; the strictest answer wins, and an exception has a name and an end date | [Layers](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/layers.md) |
+| Software with known holes, or a retired Python or Node | Checks a computer, lock files or a container's parts list | [Installed software](https://github.com/Aryan-Madaan/marshal/blob/master/docs/operations/installed-software.md) |
+| An agent has to be stopped right now | `marshal-ai stop`, recorded with who and why | [Operations](https://github.com/Aryan-Madaan/marshal/blob/master/docs/operations/running-agents.md#stop-everything) |
+| Someone edits the log afterwards | Hash-chained trail, with anchors you keep elsewhere | [Audit](https://github.com/Aryan-Madaan/marshal/blob/master/docs/operations/audit-trail.md) |
+| A rule change reopens a hole | Replays known attacks and last week's traffic against the new rules | [Policy files](https://github.com/Aryan-Madaan/marshal/blob/master/docs/getting-started/policy-files.md) |
 
-Also: [running agents in production](https://github.com/Aryan-Madaan/marshal/blob/master/docs/operations.md) (health, alerts, a
-kill switch) and [extending Marshal](https://github.com/Aryan-Madaan/marshal/blob/master/docs/extending.md) with your own rules.
+Also: [running agents in production](https://github.com/Aryan-Madaan/marshal/blob/master/docs/operations/running-agents.md) (health, alerts, a
+kill switch) and [extending Marshal](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/extending.md) with your own rules.
 
 ## What it doesn't do
 
@@ -151,7 +152,7 @@ Knowing this matters as much as the table above.
   dependency scanner, and it doesn't log in to your cloud accounts.
 - Detection runs when you schedule it, and no tool catches everything.
 
-[`SECURITY.md`](https://github.com/Aryan-Madaan/marshal/blob/master/./SECURITY.md) has the full threat model, what each defence
+[`SECURITY.md`](https://github.com/Aryan-Madaan/marshal/blob/master/SECURITY.md) has the full threat model, what each defence
 is tested against, and every known limit.
 
 ## Good to know
@@ -171,11 +172,12 @@ is tested against, and every known limit.
 
 The [examples](https://github.com/Aryan-Madaan/marshal/blob/master/examples/README.md) are runnable scripts, grouped by what you want
 to do.
-[`DESIGN_DECISIONS.md`](https://github.com/Aryan-Madaan/marshal/blob/master/./DESIGN_DECISIONS.md) explains why it is built this
-way, and [`ideas.md`](https://github.com/Aryan-Madaan/marshal/blob/master/./ideas.md) lists what is next. Found a hole? Please
-[report it privately](https://github.com/Aryan-Madaan/marshal/blob/master/./SECURITY.md#reporting-a-vulnerability).
+The [documentation](https://github.com/Aryan-Madaan/marshal/blob/master/docs/README.md) lists every guide, including
+[how Marshal is designed](https://github.com/Aryan-Madaan/marshal/blob/master/docs/design/README.md) and
+[what is next](https://github.com/Aryan-Madaan/marshal/blob/master/docs/project/roadmap.md). Found a hole? Please
+[report it privately](https://github.com/Aryan-Madaan/marshal/blob/master/SECURITY.md#reporting-a-vulnerability).
 
-To work on Marshal: `uv sync --locked --extra dev`, then `uv run pytest`.
+Want to help? See [contributing](https://github.com/Aryan-Madaan/marshal/blob/master/CONTRIBUTING.md).
 
 ## Credit
 
@@ -189,7 +191,7 @@ show it in your README:
 [![Protected by Marshal](https://img.shields.io/badge/protected%20by-Marshal-f6b80b)](https://github.com/Aryan-Madaan/marshal)
 ```
 
-The badge is optional. Forks are welcome under [their own name](https://github.com/Aryan-Madaan/marshal/blob/master/TRADEMARK.md).
+The badge is optional. Forks are welcome under [their own name](https://github.com/Aryan-Madaan/marshal/blob/master/docs/project/trademark.md).
 
 ## License
 
@@ -392,7 +394,7 @@ Call each tool through `run_tool` inside it.
 
 Claude Agent SDK, Google ADK, Pydantic AI, CrewAI, Microsoft Agent Framework,
 A2A, LiteLLM: the lines are in
-[docs/frameworks.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/frameworks.md).
+[docs/guides/frameworks.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/frameworks.md).
 Use the `governor` above where it builds a `ToolGovernor`. Agents not in
 Python: `marshal-ai serve`, same page.
 
@@ -414,10 +416,10 @@ Rules for several owners go in `layers:`. Every layer that applies must
 agree, and the strictest wins. A fact Marshal does not know counts as
 covered. No layer applies: refused. The only way to loosen one is a named,
 expiring exception, which is the person's to write. Details:
-[docs/layers.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/layers.md).
+[docs/guides/layers.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/layers.md).
 GDPR, DPDP and the EU AI Act have their own sections; do not fill them in
 from guesses, and never say the project is now compliant:
-[docs/privacy-laws.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/privacy-laws.md).
+[docs/laws/README.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/laws/README.md).
 
 ## 5. Check
 
@@ -463,7 +465,7 @@ reads `.jsonl` logs only.
 
 The default approval prompt reads the terminal. A server needs a queue a
 person answers (`marshal_ai.approvals`,
-[docs/tools.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/tools.md)).
+[docs/guides/tools.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/tools.md)).
 Ask which.
 
 ## 6. Report
@@ -488,18 +490,18 @@ The person runs these. You do not run `resume`.
 - `egress`, `rate_limit` and the like go in `wrappers`, not `base`.
 - A file with `layers:` has no rules of its own.
 
-<!-- file: docs/ai-assistants.md -->
+<!-- file: docs/getting-started/ai-assistants.md -->
 
 # Using an AI coding tool with Marshal
 
 Your AI tool can do the wiring. The rules stay your decision.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## Give it the instructions
 
 The instructions are one file:
-[skills/add-marshal/SKILL.md](../skills/add-marshal/SKILL.md). Read it first:
+[skills/add-marshal/SKILL.md](../../skills/add-marshal/SKILL.md). Read it first:
 your tool will follow what it says.
 
 Put a copy where your tool looks, in your own project. Claude Code reads
@@ -564,10 +566,10 @@ schema is only a help. `marshal-ai` checks the file again when it loads it,
 and some things only it can check. Make the schema again after an upgrade.
 
 For tools that read documentation from the web, there are
-[llms.txt](../landing/llms.txt) and [llms-full.txt](../landing/llms-full.txt).
+[llms.txt](../../landing/llms.txt) and [llms-full.txt](../../landing/llms-full.txt).
 
 Working on Marshal itself? The instructions are in
-[AGENTS.md](../AGENTS.md).
+[AGENTS.md](../../AGENTS.md).
 
 ## Commands with JSON output
 
@@ -575,13 +577,13 @@ With `marshal-ai map`, `review`, `export` and `explain`, `--json`
 gives an AI tool one document to read. A fix that `review` suggests is still a
 rules change, so a person decides.
 
-<!-- file: docs/policy-files.md -->
+<!-- file: docs/getting-started/policy-files.md -->
 
 # Policy files
 
 Rules in a file you can read, review and test, instead of in code.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## No security team? Start here
 
@@ -611,7 +613,7 @@ file again in CI. It doesn't check who an email goes to, and it doesn't cap
 your AI provider's bill.
 
 Different rules for teams, countries or agents? See
-[layers](layers.md).
+[layers](../guides/layers.md).
 
 ## The format
 
@@ -741,14 +743,14 @@ anything, so it must never be counted as though it did.
 Run `python examples/shadow_mode_example.py` for all three guards, side
 by side, in both modes.
 
-<!-- file: docs/layers.md -->
+<!-- file: docs/guides/layers.md -->
 
 # Company, team and country rules together
 
 One rules file per owner, all in force at once, and a command that says
 which ones apply to a call.
 
-[← Back to the README](../README.md) · [Policy files](policy-files.md)
+[← All documentation](../README.md) · [Policy files](../getting-started/policy-files.md)
 
 ```yaml
 # policies.yaml
@@ -767,8 +769,8 @@ layers:
 
 `load_policies("policies.yaml")` reads it like any rules file, so your
 guards, `serve`, `replay`, `redteam` and `marshal.yaml` need no change. Each
-layer is an ordinary [policy file](policy-files.md) in the same folder or
-below it. A working set is in [examples/layered](../examples/layered).
+layer is an ordinary [policy file](../getting-started/policy-files.md) in the same folder or
+below it. A working set is in [examples/layered](../../examples/layered).
 
 ## Which rules apply
 
@@ -872,15 +874,15 @@ marshal.run_tool(
 To add a kind of rule, write a policy class and `register_builder` it
 ([extending](extending.md)); it then works in any layer.
 
-Runnable: [`examples/layered_rules_example.py`](../examples/layered_rules_example.py).
+Runnable: [`examples/layered_rules_example.py`](../../examples/layered_rules_example.py).
 
-<!-- file: docs/frameworks.md -->
+<!-- file: docs/guides/frameworks.md -->
 
 # Frameworks and other languages
 
 Add Marshal to an agent you already have.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## One line for every model call
 
@@ -1062,13 +1064,13 @@ what a tool returned to `/v1/tools/result` and give the agent only the
 `result` it answers with: that is where keys and hidden instructions are
 blanked out.
 
-<!-- file: docs/tools.md -->
+<!-- file: docs/guides/tools.md -->
 
 # Tools: what your agent may do
 
 Every action an agent takes goes through `ToolGuard`: allowed, refused, or held for a person.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## Five-minute version
 
@@ -1439,13 +1441,13 @@ trails keep their shape. Run `python examples/tool_reliability_example.py`.
   is the only place that sees real prompt/completion *text* — see its
   Quickstart above.
 
-<!-- file: docs/models.md -->
+<!-- file: docs/guides/models.md -->
 
 # Models: which one, for whom, at what cost
 
 `ModelGuard` decides which model a call may use, and stops it when a budget, a legal rule or a loop says so.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## Five-minute version
 
@@ -1568,7 +1570,7 @@ A deployment inside the region is not a transfer, so it needs no adequacy
 decision. India's DPDP Act has no transfer mechanisms: s.16 lets the
 government restrict countries (none notified on 2027-01-02, and s.16 applies
 from 13 May 2027). For purpose, consent, children and transfer checks, see
-[privacy laws](privacy-laws.md).
+[privacy laws](../laws/README.md).
 
 ## Data-retention control
 
@@ -1601,8 +1603,8 @@ matches what a mechanism promises, or enforcing sub-processor
 authorization chains beyond how you name your deployments (name them by
 their actual processing chain — e.g. `"claude-bedrock-eu-west-1"` vs.
 `"claude-foundry-global"` — since two deployments of "the same model" can
-differ exactly in the guarantee that matters here). See `ideas.md` for
-what's explicitly out of scope and why.
+differ exactly in the guarantee that matters here). See
+[the design notes](../design/policies.md#residency-and-retention) for why.
 
 ## Reliability tracking & circuit breaking
 
@@ -1642,8 +1644,7 @@ classifying a real failure into a short category (`"timeout"`,
 `"rate_limited"`, `"server_error"`, `"connection_error"`) from the actual
 SDK exception, then **re-raising it unchanged**. Time-to-first-token
 isn't covered yet — that needs wrapping a streaming response's own
-iterator, tracked in `ideas.md` as a separate follow-up, not folded in
-here. Run `python examples/circuit_breaker_example.py` for a fuller
+iterator. Run `python examples/circuit_breaker_example.py` for a fuller
 walkthrough.
 
 ## How `ModelGuard` works
@@ -1723,14 +1724,14 @@ walkthrough.
   attempts (see below) — timed, classified, and the original exception is
   always re-raised unchanged.
 
-<!-- file: docs/builder.md -->
+<!-- file: docs/getting-started/visual-builder.md -->
 
 # The visual builder
 
 A map of your agents in the browser, where you can see what is risky and add a
 guardrail without writing code.
 
-[← Back to the README](../README.md) · [Layers of rules](layers.md) · [Policy files](policy-files.md)
+[← All documentation](../README.md) · [Layers of rules](../guides/layers.md) · [Policy files](policy-files.md)
 
 ```bash
 pip install "marshal-ai[config]"     # [config] is needed to save YAML
@@ -1741,7 +1742,7 @@ marshal-ai ui                        # or: marshal-ai ui path/to/project
 Your browser opens. Nothing of your project is run: the map is read from
 `marshal-workflow.json`, or from the code if there is no such file.
 
-![The map, with one tool open: what each set of rules says about it](images/builder.png)
+![The map, with one tool open: what each set of rules says about it](../images/builder.png)
 
 ## What you can do
 
@@ -1773,7 +1774,7 @@ the project has an audit trail, one entry records who saved and the old and new
 rules versions, not the rules.
 
 A limit on one tool, or a guardrail for one team or country, becomes its own
-[layer](layers.md). Layers combine to the strictest answer, so it can't loosen
+[layer](../guides/layers.md). Layers combine to the strictest answer, so it can't loosen
 what was there. An exception is the only thing that does.
 
 ## Who can reach it
@@ -1800,7 +1801,7 @@ Ctrl-C.
 - Anyone who can already run programs as you can read or edit the files directly;
   the builder doesn't protect against that.
 
-<!-- file: docs/workflow.md -->
+<!-- file: docs/guides/workflow.md -->
 
 # See the whole agent system, then add guardrails
 
@@ -1808,7 +1809,7 @@ A **map** shows what an agent system does: agents, tools, models, people,
 branches and loops. Marshal reads it from your code or your audit trail, says
 where it is dangerous, and writes the rules.
 
-[← Back to the README](../README.md) · [Layered rules](layers.md) · [Policy files](policy-files.md)
+[← All documentation](../README.md) · [Layered rules](layers.md) · [Policy files](../getting-started/policy-files.md)
 
 ```bash
 marshal-ai map . -o marshal-workflow.json        # reads the code; runs nothing
@@ -1816,7 +1817,7 @@ marshal-ai review marshal-workflow.json --policy policies.yaml --fail-on high
 marshal-ai export rules -o .                     # or python, typescript, go, ci
 ```
 
-Try it on [examples/workflow](../examples/workflow):
+Try it on [examples/workflow](../../examples/workflow):
 
 ```bash
 marshal-ai review examples/workflow/marshal-workflow.json \
@@ -1919,7 +1920,7 @@ differences: seen in the trail but not in the code, and the other way round.
 |---|---|
 | `rules` | `policies.yaml`, layer files, `marshal.yaml`. With no rules yet, a careful starting set. |
 | `python` | `marshal_rules.py` with `run_tool`, and your framework's hook when Marshal has one |
-| `typescript`, `go` | a thin wrapper over the [clients](../clients), and `service.yaml` for `marshal-ai serve` |
+| `typescript`, `go` | a thin wrapper over the [clients](../../clients), and `service.yaml` for `marshal-ai serve` |
 | `ci` | a GitHub Actions check that reviews the map and attacks the rules |
 
 Read exported code before using it. Rules written by export don't keep the
@@ -1964,9 +1965,9 @@ register_exporter(MyTarget)
 Names in a map come from strangers. In an exporter, write them only as quoted
 strings.
 
-Runnable: [`examples/workflow_map_example.py`](../examples/workflow_map_example.py).
+Runnable: [`examples/workflow_map_example.py`](../../examples/workflow_map_example.py).
 
-<!-- file: docs/gateway.md -->
+<!-- file: docs/guides/gateway.md -->
 
 # Gateway: rules in front of any agent, no code changes
 
@@ -1979,7 +1980,7 @@ can be written in any language. You change a setting, not its code.
 Both decide with the same rules, approval queue, audit trail and
 `marshal-ai stop` as Marshal inside a Python program.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## The project folder
 
@@ -2172,13 +2173,13 @@ Most of it is writing the audit record and, for large inputs, looking for
 secrets. A model call takes hundreds of milliseconds or more. Slowest-1% times
 were several times the median on a busy machine.
 
-<!-- file: docs/retrieval.md -->
+<!-- file: docs/guides/retrieval.md -->
 
 # Documents: who may see what
 
 Access control on whatever your agent searches, enforced before a document reaches the model.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## Five-minute version
 
@@ -2315,13 +2316,13 @@ Every audit entry on every surface records the delegation chain
   content/metadata fields per principal).
 - Async: `aretrieve()` alongside `retrieve()`.
 
-<!-- file: docs/extending.md -->
+<!-- file: docs/guides/extending.md -->
 
 # Extending Marshal
 
 Your own rules, stores, approvals and alerts, without forking.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## Extension points
 
@@ -2362,11 +2363,11 @@ Keep wrappers monotonic: deny or escalate what the base allows, never the
 reverse. `tests/test_extending.py` is the contract: each of the extension
 points above, used the way a plug-in would.
 
-<!-- file: docs/scan.md -->
+<!-- file: docs/getting-started/check-a-project.md -->
 
 # Check a project for security problems
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ```bash
 marshal-ai scan .                  # this project
@@ -2400,11 +2401,11 @@ by line rather than evaluating it, and doesn't look through git history. A
 finding can be ignored with a `.marshal-scan-ignore` file, which a pull
 request can also add, so review changes to it.
 
-<!-- file: docs/machine.md -->
+<!-- file: docs/operations/installed-software.md -->
 
 # Check what is installed
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ```bash
 marshal-ai machine --update-db          # download the public list of known holes, then check this computer
@@ -2436,13 +2437,13 @@ completed.
 
 A clean report is not proof of safety.
 
-Runnable: [`examples/installed_software_example.py`](../examples/installed_software_example.py).
+Runnable: [`examples/installed_software_example.py`](../../examples/installed_software_example.py).
 
-<!-- file: docs/terraform.md -->
+<!-- file: docs/operations/terraform.md -->
 
 # Check a Terraform change before you apply it
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ```bash
 terraform plan -out=plan.bin
@@ -2475,11 +2476,11 @@ never upload it from a build.
 
 Run `python examples/terraform_plan_example.py`.
 
-<!-- file: docs/detect-and-contain.md -->
+<!-- file: docs/operations/detect-and-contain.md -->
 
 # Detect and contain
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 Stopping one call doesn't stop a hijacked agent from trying the next one.
 `defend` reads your audit trails, finds attacks that take several events to
@@ -2618,13 +2619,13 @@ only what goes through Marshal's guards and the logs you give it. Agent ids are 
 Clocks differ between machines, so events in different trails less than a
 minute apart aren't treated as ordered.
 
-<!-- file: docs/operations.md -->
+<!-- file: docs/operations/running-agents.md -->
 
 # Running agents in production
 
 Health, alerts, a kill switch, and limits that hold across machines.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## Operating agents
 
@@ -2692,7 +2693,7 @@ history quarantine.db`) and, with a `marshal.yaml`, in the audit trail too.
 
 Know its limits. It doesn't interrupt an action that is already running. It
 reaches only agents that check the same file, so an agent on another machine
-needs its own, or the [HTTP service](frameworks.md). It doesn't cover
+needs its own, or the [HTTP service](../guides/frameworks.md). It doesn't cover
 document search unless that is one of the agent's tools. To stop an agent
 that ignores Marshal, take away its keys and end its process.
 
@@ -2794,13 +2795,13 @@ your tracing backend, not in this process).
 which agents used which tools, models and documents. GitHub and many editors
 draw it for you.
 
-<!-- file: docs/audit-and-compliance.md -->
+<!-- file: docs/operations/audit-trail.md -->
 
 # Audit trail and compliance
 
 A record of every decision that shows when someone has edited it.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## One audit trail
 
@@ -2899,7 +2900,7 @@ so the 180 days above is too short to delete after. The EU AI Act's six
 months (Art. 26(6)) applies to high-risk systems from 2 December 2027
 (Annex III) or 2 August 2028 (Annex I). The
 GDPR sets no number: keep logs only as long as you need them. See
-[privacy laws](privacy-laws.md) and [the EU AI Act](eu-ai-act.md).
+[privacy laws](../laws/README.md) and [the EU AI Act](../laws/eu-ai-act.md).
 
 ## Serious-incident reports (EU AI Act Article 73)
 
@@ -2928,7 +2929,7 @@ the database's writer can't rewrite, and `sink.verify(anchor=...)` also
 catches deleted recent records, which a hash chain alone can't. Run
 `python examples/incident_report_example.py`. Not legal advice.
 
-<!-- file: docs/verify.md -->
+<!-- file: docs/getting-started/verify-your-copy.md -->
 
 # Check your copy of Marshal before you run it
 
@@ -2936,7 +2937,7 @@ Marshal sees what your agents do, so a fake copy would be a good disguise
 for an attacker. Anyone may copy open-source code, change it and publish it
 under a similar name.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## What nobody can promise
 
@@ -2995,7 +2996,7 @@ was built to lie.
 - Run it as a user that can only read the logs and write its own folder.
 - Block its network access except to your alert address.
 - Keep a copy of the audit trail's anchor somewhere Marshal can't write
-  (see [audit](audit-and-compliance.md)).
+  (see [audit](../operations/audit-trail.md)).
 
 If an attacker already holds your cloud keys, they don't need Marshal.
 Short-lived sign-ins and least privilege are what protect you there.
@@ -3133,7 +3134,7 @@ Stated limits, so nobody relies on something that isn't there:
   file it used.
 - **A malicious copy of Marshal** is outside what Marshal can prevent. The
   recorded version and code fingerprint show accidents, not a copy built to
-  lie. See [how to check your copy](docs/verify.md).
+  lie. See [how to check your copy](docs/getting-started/verify-your-copy.md).
 
 ## Supply chain
 
@@ -3168,7 +3169,7 @@ Stated limits, so nobody relies on something that isn't there:
   build-provenance attestations. Dependabot updates wait seven days before
   adopting a new release.
 
-<!-- file: docs/privacy-laws.md -->
+<!-- file: docs/laws/README.md -->
 
 # Privacy laws and the EU AI Act
 
@@ -3178,9 +3179,9 @@ helps with named duties at the moment an agent acts. The rest stays with you.
 
 | Law | Page | Policy file | In force for you |
 |---|---|---|---|
-| EU GDPR | [gdpr.md](gdpr.md) | [gdpr.yaml](../examples/gdpr.yaml) | Since 25 May 2018 |
-| India's DPDP Act and Rules | [dpdp.md](dpdp.md) | [dpdp.yaml](../examples/dpdp.yaml) | Main duties from **13 May 2027, not yet** |
-| EU AI Act | [eu-ai-act.md](eu-ai-act.md) | [eu_ai_act.yaml](../examples/eu_ai_act.yaml) | Bans, AI literacy and transparency now; high-risk duties from **2 December 2027 / 2 August 2028, not yet** |
+| EU GDPR | [gdpr.md](gdpr.md) | [gdpr.yaml](../../examples/gdpr.yaml) | Since 25 May 2018 |
+| India's DPDP Act and Rules | [dpdp.md](dpdp.md) | [dpdp.yaml](../../examples/dpdp.yaml) | Main duties from **13 May 2027, not yet** |
+| EU AI Act | [eu-ai-act.md](eu-ai-act.md) | [eu_ai_act.yaml](../../examples/eu_ai_act.yaml) | Bans, AI literacy and transparency now; high-risk duties from **2 December 2027 / 2 August 2028, not yet** |
 
 One system can fall under all three. Each law is checked separately and a call
 has to pass every one you configure.
@@ -3191,8 +3192,8 @@ This section is for the GDPR and DPDP rules. For the AI Act see
 [its page](eu-ai-act.md#how-to-use-it).
 
 Your application says what Marshal cannot see. Your consent system answers for
-the people. The rules are a file: [examples/gdpr.yaml](../examples/gdpr.yaml)
-or [examples/dpdp.yaml](../examples/dpdp.yaml).
+the people. The rules are a file: [examples/gdpr.yaml](../../examples/gdpr.yaml)
+or [examples/dpdp.yaml](../../examples/dpdp.yaml).
 
 ```python
 from marshal_ai import ConsentSource, Processing, ToolGuard, load_policies, processing
@@ -3251,21 +3252,21 @@ ss.8(7) and 12(3)). In practice:
   agents stop using it.
 
 
-<!-- file: docs/gdpr.md -->
+<!-- file: docs/laws/gdpr.md -->
 
 # EU GDPR
 
 Checked on 2027-01-02. For people who are not lawyers. It is not legal advice,
 and using Marshal does not by itself meet the law. Marshal helps with the
 duties named below, at the moment an agent acts. The rest stays with you.
-See the [index of laws](privacy-laws.md).
+See the [index of laws](README.md).
 
 Source: the [GDPR text](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng). It
 has applied since 25 May 2018. The EU's "Digital Omnibus" proposal to amend it
 (COM(2025) 837), including Article 22, had not been adopted.
 
-Setting it up: [how to use it](privacy-laws.md#how-to-use-it) and
-[examples/gdpr.yaml](../examples/gdpr.yaml).
+Setting it up: [how to use it](README.md#how-to-use-it) and
+[examples/gdpr.yaml](../../examples/gdpr.yaml).
 
 ## What Marshal helps with
 
@@ -3327,14 +3328,14 @@ These are our readings, not settled points:
 - Adequacy lists and Canada's and the US's limits need to match your actual
   recipients.
 
-<!-- file: docs/dpdp.md -->
+<!-- file: docs/laws/dpdp.md -->
 
 # India: DPDP Act and Rules
 
 Checked on 2027-01-02. For people who are not lawyers. It is not legal advice,
 and using Marshal does not by itself meet the law. Marshal helps with the
 duties named below, at the moment an agent acts. The rest stays with you.
-See the [index of laws](privacy-laws.md).
+See the [index of laws](README.md).
 
 Sources: the [DPDP Act 2023](https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf),
 the [DPDP Rules 2025 (G.S.R. 846(E))](https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf)
@@ -3351,8 +3352,8 @@ and the [commencement notification (G.S.R. 843(E))](https://www.meity.gov.in/sta
 The dates are "eighteen months" and "one year" after publication on 13 November
 2025, counted from that; the notification does not print them.
 
-Setting it up: [how to use it](privacy-laws.md#how-to-use-it) and
-[examples/dpdp.yaml](../examples/dpdp.yaml).
+Setting it up: [how to use it](README.md#how-to-use-it) and
+[examples/dpdp.yaml](../../examples/dpdp.yaml).
 
 ## What Marshal helps with
 
@@ -3406,14 +3407,14 @@ These are our readings, not settled points:
 - A `child_exemption` lifts only what its Fourth Schedule condition mentions,
   and never targeted advertising.
 
-<!-- file: docs/eu-ai-act.md -->
+<!-- file: docs/laws/eu-ai-act.md -->
 
 # EU AI Act
 
 Checked on 2027-01-02. For people who are not lawyers. It is not legal advice.
 Marshal does not classify your system, does not assess conformity, and using it
 does not make anything compliant. It records what you declare and holds your
-agents to it. See the [index of laws](privacy-laws.md).
+agents to it. See the [index of laws](README.md).
 
 Sources: [Regulation (EU) 2024/1689](https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng)
 as amended by [Regulation (EU) 2026/1744](https://eur-lex.europa.eu/eli/reg/2026/1744/oj/eng),
@@ -3528,7 +3529,7 @@ force yet**.
 | Tell people exposed to emotion recognition or biometric categorisation | 50(3) | Deployer | Same, with `emotion_or_biometric` | Telling them |
 | Disclose deep fakes, and AI text published on matters of public interest (unless a person reviews it and takes editorial responsibility) | 50(4) | Deployer | Same, with `deep_fake`, `public_interest_text` | The label |
 | Post-market monitoring | 72 | Provider, high-risk | Supplies records | The plan and analysis |
-| Report serious incidents: 15 days at most, 10 for a death, 2 for some | 73 | Provider (26(5) for deployers) | Deadlines and a draft report ([audit and compliance](audit-and-compliance.md)) | Deciding and reporting |
+| Report serious incidents: 15 days at most, 10 for a death, 2 for some | 73 | Provider (26(5) for deployers) | Deadlines and a draft report ([audit and compliance](../operations/audit-trail.md)) | Deciding and reporting |
 | Explain a significant decision to the person who asks | 86 | Deployer, Annex III except point 2 | The trail shows who approved what | Explaining the system's role |
 | Documentation, copyright policy, training data summary; more for systemic risk | 53-55 | General-purpose model provider | Nothing | All of it |
 
@@ -3544,7 +3545,7 @@ general-purpose models (Art. 88). People may complain to the authority (Art. 85)
 
 ## How to use it
 
-[examples/eu_ai_act.yaml](../examples/eu_ai_act.yaml) declares each AI use.
+[examples/eu_ai_act.yaml](../../examples/eu_ai_act.yaml) declares each AI use.
 
 ```python
 from marshal_ai.approvals import ApprovalQueue, QueuedApprovalHandler

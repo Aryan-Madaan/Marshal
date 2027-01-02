@@ -246,8 +246,7 @@ class ResidencyPolicy(ModelPolicyWrapper):
     has no compliant deployment among the base policy's candidates. Both
     deny outright. There is deliberately no silent default deployment to
     fall back to — that silent fallback is exactly the failure mode this
-    class exists to close off; see `ideas.md` and the cross-border data
-    transfer post this shipped alongside for the full argument.
+    class exists to close off.
 
     Optionally reads `request.context["controller"]` — an identifier for
     whichever entity is legally accountable for this data (a group
@@ -434,7 +433,7 @@ class CircuitBreakerPolicy(ModelPolicyWrapper):
     construction: once `window_seconds` passes the last recorded failure,
     that failure ages out and the count drops back below threshold with
     no separate recovery/probe logic needed. Simpler, and sufficient —
-    see `DESIGN_DECISIONS.md` for the tradeoff stated explicitly.
+    see `docs/design/policies.md` for the tradeoff.
 
     What does *not* count as a failure here: a governance denial from
     this policy's own base (or any wrapped policy) — `record_outcome` is

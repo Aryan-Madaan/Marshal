@@ -1,6 +1,6 @@
 # Using the Marshal name
 
-The [licence](LICENSE) lets you use, change, sell and share the code. It
+The [licence](../../LICENSE) lets you use, change, sell and share the code. It
 doesn't cover the name "Marshal" for this project, or its logo. This page says
 what is fine.
 
@@ -8,7 +8,7 @@ what is fine.
 
 - Say that your product uses, works with or is built on Marshal.
 - Write, teach or give talks about it.
-- Use the [badge](README.md#credit) when your project runs Marshal.
+- Use the [badge](../../README.md#credit) when your project runs Marshal.
 - Share unchanged copies under the same name.
 
 **Please don't:**

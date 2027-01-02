@@ -2,7 +2,7 @@
 
 `ModelGuard` decides which model a call may use, and stops it when a budget, a legal rule or a loop says so.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## Five-minute version
 
@@ -125,7 +125,7 @@ A deployment inside the region is not a transfer, so it needs no adequacy
 decision. India's DPDP Act has no transfer mechanisms: s.16 lets the
 government restrict countries (none notified on 2027-01-02, and s.16 applies
 from 13 May 2027). For purpose, consent, children and transfer checks, see
-[privacy laws](privacy-laws.md).
+[privacy laws](../laws/README.md).
 
 ## Data-retention control
 
@@ -158,8 +158,8 @@ matches what a mechanism promises, or enforcing sub-processor
 authorization chains beyond how you name your deployments (name them by
 their actual processing chain — e.g. `"claude-bedrock-eu-west-1"` vs.
 `"claude-foundry-global"` — since two deployments of "the same model" can
-differ exactly in the guarantee that matters here). See `ideas.md` for
-what's explicitly out of scope and why.
+differ exactly in the guarantee that matters here). See
+[the design notes](../design/policies.md#residency-and-retention) for why.
 
 ## Reliability tracking & circuit breaking
 
@@ -199,8 +199,7 @@ classifying a real failure into a short category (`"timeout"`,
 `"rate_limited"`, `"server_error"`, `"connection_error"`) from the actual
 SDK exception, then **re-raising it unchanged**. Time-to-first-token
 isn't covered yet — that needs wrapping a streaming response's own
-iterator, tracked in `ideas.md` as a separate follow-up, not folded in
-here. Run `python examples/circuit_breaker_example.py` for a fuller
+iterator. Run `python examples/circuit_breaker_example.py` for a fuller
 walkthrough.
 
 ## How `ModelGuard` works

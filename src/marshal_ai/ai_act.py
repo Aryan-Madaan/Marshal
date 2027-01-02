@@ -19,7 +19,7 @@ it:
     with ai_notices("ai_interaction"):
         guard.call(agent, {"text": reply})
 
-Nothing here establishes conformity. `docs/eu-ai-act.md` lists the duties
+Nothing here establishes conformity. `docs/laws/eu-ai-act.md` lists the duties
 this helps with, the ones it cannot, and when each applies. Not legal advice.
 """
 

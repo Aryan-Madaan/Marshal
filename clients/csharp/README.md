@@ -18,7 +18,7 @@ dotnet add reference path/to/marshal/clients/csharp/src/MarshalAI.Client
 ## Use
 
 Start the service (see "Agents that aren't written in Python" in
-[the framework guide](../../docs/frameworks.md)), then:
+[the framework guide](../../docs/guides/frameworks.md)), then:
 
 ```csharp
 using var marshal = new MarshalClient("http://127.0.0.1:8787", Environment.GetEnvironmentVariable("MARSHAL_TOKEN")!);

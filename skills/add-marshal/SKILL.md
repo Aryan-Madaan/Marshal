@@ -192,7 +192,7 @@ Call each tool through `run_tool` inside it.
 
 Claude Agent SDK, Google ADK, Pydantic AI, CrewAI, Microsoft Agent Framework,
 A2A, LiteLLM: the lines are in
-[docs/frameworks.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/frameworks.md).
+[docs/guides/frameworks.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/frameworks.md).
 Use the `governor` above where it builds a `ToolGovernor`. Agents not in
 Python: `marshal-ai serve`, same page.
 
@@ -214,10 +214,10 @@ Rules for several owners go in `layers:`. Every layer that applies must
 agree, and the strictest wins. A fact Marshal does not know counts as
 covered. No layer applies: refused. The only way to loosen one is a named,
 expiring exception, which is the person's to write. Details:
-[docs/layers.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/layers.md).
+[docs/guides/layers.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/layers.md).
 GDPR, DPDP and the EU AI Act have their own sections; do not fill them in
 from guesses, and never say the project is now compliant:
-[docs/privacy-laws.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/privacy-laws.md).
+[docs/laws/README.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/laws/README.md).
 
 ## 5. Check
 
@@ -263,7 +263,7 @@ reads `.jsonl` logs only.
 
 The default approval prompt reads the terminal. A server needs a queue a
 person answers (`marshal_ai.approvals`,
-[docs/tools.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/tools.md)).
+[docs/guides/tools.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/guides/tools.md)).
 Ask which.
 
 ## 6. Report

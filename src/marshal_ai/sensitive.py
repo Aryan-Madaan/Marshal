@@ -10,8 +10,7 @@ in its own completion without any ACL being violated at all. That gap is
 what this module closes — it plugs into all three existing surfaces plus
 `marshal_ai.integrations`, rather than being a fourth competing guard.
 
-Detection is regex-based, on purpose — see "who governs the governor" in
-ideas.md. Using an LLM to judge whether content is sensitive would mean
+Detection is regex-based, on purpose. Using an LLM to judge whether content is sensitive would mean
 paying for and trusting another model call on every document, tool
 argument, prompt, and completion — and a document engineered to smuggle a
 prompt injection could plausibly talk an LLM judge out of flagging itself,

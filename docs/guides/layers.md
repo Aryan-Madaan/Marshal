@@ -3,7 +3,7 @@
 One rules file per owner, all in force at once, and a command that says
 which ones apply to a call.
 
-[← Back to the README](../README.md) · [Policy files](policy-files.md)
+[← All documentation](../README.md) · [Policy files](../getting-started/policy-files.md)
 
 ```yaml
 # policies.yaml
@@ -22,8 +22,8 @@ layers:
 
 `load_policies("policies.yaml")` reads it like any rules file, so your
 guards, `serve`, `replay`, `redteam` and `marshal.yaml` need no change. Each
-layer is an ordinary [policy file](policy-files.md) in the same folder or
-below it. A working set is in [examples/layered](../examples/layered).
+layer is an ordinary [policy file](../getting-started/policy-files.md) in the same folder or
+below it. A working set is in [examples/layered](../../examples/layered).
 
 ## Which rules apply
 
@@ -127,4 +127,4 @@ marshal.run_tool(
 To add a kind of rule, write a policy class and `register_builder` it
 ([extending](extending.md)); it then works in any layer.
 
-Runnable: [`examples/layered_rules_example.py`](../examples/layered_rules_example.py).
+Runnable: [`examples/layered_rules_example.py`](../../examples/layered_rules_example.py).

@@ -2,7 +2,7 @@
 
 Health, alerts, a kill switch, and limits that hold across machines.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## Operating agents
 
@@ -70,7 +70,7 @@ history quarantine.db`) and, with a `marshal.yaml`, in the audit trail too.
 
 Know its limits. It doesn't interrupt an action that is already running. It
 reaches only agents that check the same file, so an agent on another machine
-needs its own, or the [HTTP service](frameworks.md). It doesn't cover
+needs its own, or the [HTTP service](../guides/frameworks.md). It doesn't cover
 document search unless that is one of the agent's tools. To stop an agent
 that ignores Marshal, take away its keys and end its process.
 

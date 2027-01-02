@@ -12,7 +12,7 @@ Every start is recorded with the Marshal version, a fingerprint of its
 installed code and the version of the rules, so the trail shows which copy
 was deciding. That catches an accident or a clumsy change. It can't catch a
 malicious copy of Marshal, which would record whatever it likes: check where
-your copy came from before you run it (docs/verify.md).
+your copy came from before you run it (docs/getting-started/verify-your-copy.md).
 """
 
 from __future__ import annotations

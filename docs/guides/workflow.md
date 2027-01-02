@@ -4,7 +4,7 @@ A **map** shows what an agent system does: agents, tools, models, people,
 branches and loops. Marshal reads it from your code or your audit trail, says
 where it is dangerous, and writes the rules.
 
-[← Back to the README](../README.md) · [Layered rules](layers.md) · [Policy files](policy-files.md)
+[← All documentation](../README.md) · [Layered rules](layers.md) · [Policy files](../getting-started/policy-files.md)
 
 ```bash
 marshal-ai map . -o marshal-workflow.json        # reads the code; runs nothing
@@ -12,7 +12,7 @@ marshal-ai review marshal-workflow.json --policy policies.yaml --fail-on high
 marshal-ai export rules -o .                     # or python, typescript, go, ci
 ```
 
-Try it on [examples/workflow](../examples/workflow):
+Try it on [examples/workflow](../../examples/workflow):
 
 ```bash
 marshal-ai review examples/workflow/marshal-workflow.json \
@@ -115,7 +115,7 @@ differences: seen in the trail but not in the code, and the other way round.
 |---|---|
 | `rules` | `policies.yaml`, layer files, `marshal.yaml`. With no rules yet, a careful starting set. |
 | `python` | `marshal_rules.py` with `run_tool`, and your framework's hook when Marshal has one |
-| `typescript`, `go` | a thin wrapper over the [clients](../clients), and `service.yaml` for `marshal-ai serve` |
+| `typescript`, `go` | a thin wrapper over the [clients](../../clients), and `service.yaml` for `marshal-ai serve` |
 | `ci` | a GitHub Actions check that reviews the map and attacks the rules |
 
 Read exported code before using it. Rules written by export don't keep the
@@ -160,4 +160,4 @@ register_exporter(MyTarget)
 Names in a map come from strangers. In an exporter, write them only as quoted
 strings.
 
-Runnable: [`examples/workflow_map_example.py`](../examples/workflow_map_example.py).
+Runnable: [`examples/workflow_map_example.py`](../../examples/workflow_map_example.py).

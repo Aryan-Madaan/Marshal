@@ -1,7 +1,7 @@
 """See an agent system's whole loop, check it against the rules, and export.
 
 The map format and these functions are the contract the visual builder and
-AI coding tools use. See docs/workflow.md.
+AI coding tools use. See docs/guides/workflow.md.
 """
 
 from marshal_ai.workflow.answers import answers

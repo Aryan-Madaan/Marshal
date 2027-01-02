@@ -2,12 +2,12 @@
 
 Your AI tool can do the wiring. The rules stay your decision.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## Give it the instructions
 
 The instructions are one file:
-[skills/add-marshal/SKILL.md](../skills/add-marshal/SKILL.md). Read it first:
+[skills/add-marshal/SKILL.md](../../skills/add-marshal/SKILL.md). Read it first:
 your tool will follow what it says.
 
 Put a copy where your tool looks, in your own project. Claude Code reads
@@ -72,10 +72,10 @@ schema is only a help. `marshal-ai` checks the file again when it loads it,
 and some things only it can check. Make the schema again after an upgrade.
 
 For tools that read documentation from the web, there are
-[llms.txt](../landing/llms.txt) and [llms-full.txt](../landing/llms-full.txt).
+[llms.txt](../../landing/llms.txt) and [llms-full.txt](../../landing/llms-full.txt).
 
 Working on Marshal itself? The instructions are in
-[AGENTS.md](../AGENTS.md).
+[AGENTS.md](../../AGENTS.md).
 
 ## Commands with JSON output
 

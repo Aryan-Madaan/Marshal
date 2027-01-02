@@ -4,7 +4,7 @@ Marshal sees what your agents do, so a fake copy would be a good disguise
 for an attacker. Anyone may copy open-source code, change it and publish it
 under a similar name.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## What nobody can promise
 
@@ -63,7 +63,7 @@ was built to lie.
 - Run it as a user that can only read the logs and write its own folder.
 - Block its network access except to your alert address.
 - Keep a copy of the audit trail's anchor somewhere Marshal can't write
-  (see [audit](audit-and-compliance.md)).
+  (see [audit](../operations/audit-trail.md)).
 
 If an attacker already holds your cloud keys, they don't need Marshal.
 Short-lived sign-ins and least privilege are what protect you there.

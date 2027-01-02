@@ -1,7 +1,7 @@
 """What we tell AI coding tools (and their users) to type must work.
 
 Every fenced block in AGENTS.md, the add-marshal skill and
-docs/ai-assistants.md is run, in order, in an empty folder. Framework blocks
+docs/getting-started/ai-assistants.md is run, in order, in an empty folder. Framework blocks
 are completed with a scripted model, and the run must refuse the refund.
 """
 
@@ -22,7 +22,7 @@ from marshal_ai.setup_guide import load_settings
 pytest.importorskip("yaml")
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = ["AGENTS.md", "skills/add-marshal/SKILL.md", "docs/ai-assistants.md"]
+DOCS = ["AGENTS.md", "skills/add-marshal/SKILL.md", "docs/getting-started/ai-assistants.md"]
 RAW = "https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/"
 BLOCK = re.compile(r"^```(\w*)\n(.*?)^```$", re.M | re.S)
 
@@ -152,7 +152,7 @@ def _python(text, project, env):
 @pytest.mark.parametrize("document", DOCS)
 def test_every_block_runs(document, sandbox):
     project, env = sandbox
-    if document == "docs/ai-assistants.md":  # its commands are for a project that already has rules
+    if document == "docs/getting-started/ai-assistants.md":  # its commands are for a project that already has rules
         _run(["marshal-ai", "init", "policies.yaml", "--tool", "refund=irreversible"], project, env)
         (project / "marshal.yaml").write_text(
             "policy: policies.yaml\ntrails: {app: audit.db}\ntools: {refund: [irreversible]}\n")
@@ -214,7 +214,11 @@ def test_llms_files_are_up_to_date():
 
 def test_llms_index_lists_every_guide():
     listed = {path for files in _llms().SECTIONS.values() for path in files}
-    assert {f"docs/{p.name}" for p in (ROOT / "docs").glob("*.md")} <= listed
+    guides = {p.relative_to(ROOT).as_posix() for p in (ROOT / "docs").rglob("*.md")}
+    assert {p for p in guides if not p.startswith(("docs/design/", "docs/project/"))} <= listed
+    index = (ROOT / "docs" / "README.md").read_text(encoding="utf-8")
+    assert [p for p in guides if not p.startswith("docs/design/") and p != "docs/README.md"
+            and f"({p.removeprefix('docs/')})" not in index] == []
     assert all((ROOT / path).is_file() for path in listed)
 
 
@@ -229,6 +233,6 @@ def test_every_example_is_listed_and_every_command_has_a_guide():
     there = {p.name for p in (ROOT / "examples").iterdir() if p.suffix in (".py", ".yaml")}
     assert listed == there
 
-    guides = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "docs").glob("*.md"))
+    guides = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "docs").rglob("*.md"))
     subparsers = next(a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction))
     assert [c for c in subparsers.choices if not re.search(rf"marshal-ai {re.escape(c)}\b", guides)] == []

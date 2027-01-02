@@ -23,7 +23,7 @@ mvn install -DskipTests
 ## Use
 
 Start the service (see "Agents that aren't written in Python" in
-[the framework guide](../../docs/frameworks.md)), then:
+[the framework guide](../../docs/guides/frameworks.md)), then:
 
 ```java
 var marshal = MarshalClient.builder("http://127.0.0.1:8787", System.getenv("MARSHAL_TOKEN")).build();

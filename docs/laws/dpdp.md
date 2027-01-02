@@ -3,7 +3,7 @@
 Checked on 2027-01-02. For people who are not lawyers. It is not legal advice,
 and using Marshal does not by itself meet the law. Marshal helps with the
 duties named below, at the moment an agent acts. The rest stays with you.
-See the [index of laws](privacy-laws.md).
+See the [index of laws](README.md).
 
 Sources: the [DPDP Act 2023](https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf),
 the [DPDP Rules 2025 (G.S.R. 846(E))](https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf)
@@ -20,8 +20,8 @@ and the [commencement notification (G.S.R. 843(E))](https://www.meity.gov.in/sta
 The dates are "eighteen months" and "one year" after publication on 13 November
 2025, counted from that; the notification does not print them.
 
-Setting it up: [how to use it](privacy-laws.md#how-to-use-it) and
-[examples/dpdp.yaml](../examples/dpdp.yaml).
+Setting it up: [how to use it](README.md#how-to-use-it) and
+[examples/dpdp.yaml](../../examples/dpdp.yaml).
 
 ## What Marshal helps with
 

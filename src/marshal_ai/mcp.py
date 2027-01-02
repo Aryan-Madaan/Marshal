@@ -87,7 +87,7 @@ before the server ever saw it" into the same shape as "the tool executed
 and errored" would erase a distinction Marshal already insists on
 elsewhere for the identical reason — see `CircuitBreakerPolicy`'s own
 rule that a governance denial is never recorded as a call failure
-(`DESIGN_DECISIONS.md`). A framework loop that specifically wants
+(`docs/design/policies.md`). A framework loop that specifically wants
 `isError` results instead of exceptions can catch `ToolCallDenied` at its
 own boundary and translate it in one line; that's a one-directional,
 caller-side choice, not something worth baking into Marshal's own

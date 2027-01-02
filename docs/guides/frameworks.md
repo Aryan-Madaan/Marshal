@@ -2,7 +2,7 @@
 
 Add Marshal to an agent you already have.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## One line for every model call
 

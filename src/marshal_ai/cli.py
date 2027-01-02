@@ -329,7 +329,7 @@ def cmd_about(args: argparse.Namespace) -> None:
     print(f"Code fingerprint:  {code_fingerprint()}")
     print("The real project:  https://github.com/Aryan-Madaan/marshal")
     print("\nA malicious copy could print anything here. To be sure, check it before you run it:\n"
-          "https://github.com/Aryan-Madaan/marshal/blob/master/docs/verify.md")
+          "https://github.com/Aryan-Madaan/marshal/blob/master/docs/getting-started/verify-your-copy.md")
 
 
 def _grant_constraints(args: argparse.Namespace) -> dict:

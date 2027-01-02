@@ -6,5 +6,5 @@
 Both read the project in marshal.yaml and decide with the same policies,
 quarantine, approval queue and audit trail as code that imports Marshal:
 `_common` loads them, `mcp` and `models` only translate a protocol into those
-decisions. See docs/gateway.md, including what a gateway cannot stop.
+decisions. See docs/guides/gateway.md, including what a gateway cannot stop.
 """

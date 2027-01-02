@@ -1,6 +1,6 @@
 # Check a Terraform change before you apply it
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ```bash
 terraform plan -out=plan.bin

@@ -6,9 +6,9 @@ helps with named duties at the moment an agent acts. The rest stays with you.
 
 | Law | Page | Policy file | In force for you |
 |---|---|---|---|
-| EU GDPR | [gdpr.md](gdpr.md) | [gdpr.yaml](../examples/gdpr.yaml) | Since 25 May 2018 |
-| India's DPDP Act and Rules | [dpdp.md](dpdp.md) | [dpdp.yaml](../examples/dpdp.yaml) | Main duties from **13 May 2027, not yet** |
-| EU AI Act | [eu-ai-act.md](eu-ai-act.md) | [eu_ai_act.yaml](../examples/eu_ai_act.yaml) | Bans, AI literacy and transparency now; high-risk duties from **2 December 2027 / 2 August 2028, not yet** |
+| EU GDPR | [gdpr.md](gdpr.md) | [gdpr.yaml](../../examples/gdpr.yaml) | Since 25 May 2018 |
+| India's DPDP Act and Rules | [dpdp.md](dpdp.md) | [dpdp.yaml](../../examples/dpdp.yaml) | Main duties from **13 May 2027, not yet** |
+| EU AI Act | [eu-ai-act.md](eu-ai-act.md) | [eu_ai_act.yaml](../../examples/eu_ai_act.yaml) | Bans, AI literacy and transparency now; high-risk duties from **2 December 2027 / 2 August 2028, not yet** |
 
 One system can fall under all three. Each law is checked separately and a call
 has to pass every one you configure.
@@ -19,8 +19,8 @@ This section is for the GDPR and DPDP rules. For the AI Act see
 [its page](eu-ai-act.md#how-to-use-it).
 
 Your application says what Marshal cannot see. Your consent system answers for
-the people. The rules are a file: [examples/gdpr.yaml](../examples/gdpr.yaml)
-or [examples/dpdp.yaml](../examples/dpdp.yaml).
+the people. The rules are a file: [examples/gdpr.yaml](../../examples/gdpr.yaml)
+or [examples/dpdp.yaml](../../examples/dpdp.yaml).
 
 ```python
 from marshal_ai import ConsentSource, Processing, ToolGuard, load_policies, processing

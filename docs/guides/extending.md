@@ -2,7 +2,7 @@
 
 Your own rules, stores, approvals and alerts, without forking.
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ## Extension points
 

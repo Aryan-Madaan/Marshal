@@ -465,7 +465,6 @@ def test_a_redirect_to_a_provider_is_caught(server):
 
 
 def test_websockets_to_a_model_host_are_refused(server):
-    import websocket
     from websockets.sync.client import connect
 
     _enable(server)
@@ -479,10 +478,17 @@ def test_websockets_to_a_model_host_are_refused(server):
         async with aiohttp.ClientSession() as session:
             await session.ws_connect(url)
 
-    for opening in (lambda: connect(url), lambda: asyncio.run(open_async()), lambda: asyncio.run(open_aiohttp()),
-                    lambda: websocket.create_connection(url)):
+    for opening in (lambda: connect(url), lambda: asyncio.run(open_async()), lambda: asyncio.run(open_aiohttp())):
         with pytest.raises(ModelCallDenied, match="127.0.0.1"):
             opening()
+    assert server.hits == []
+
+
+def test_websocket_client_to_a_model_host_is_refused(server):
+    websocket = pytest.importorskip("websocket", reason="comes with chromadb, which has no builds for every Python")
+    _enable(server)
+    with pytest.raises(ModelCallDenied, match="127.0.0.1"):
+        websocket.create_connection(f"ws://{server.address}/v1/realtime")
     assert server.hits == []
 
 

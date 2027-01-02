@@ -1,6 +1,6 @@
 # Detect and contain
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 Stopping one call doesn't stop a hijacked agent from trying the next one.
 `defend` reads your audit trails, finds attacks that take several events to

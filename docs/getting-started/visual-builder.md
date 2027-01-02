@@ -3,7 +3,7 @@
 A map of your agents in the browser, where you can see what is risky and add a
 guardrail without writing code.
 
-[← Back to the README](../README.md) · [Layers of rules](layers.md) · [Policy files](policy-files.md)
+[← All documentation](../README.md) · [Layers of rules](../guides/layers.md) · [Policy files](policy-files.md)
 
 ```bash
 pip install "marshal-ai[config]"     # [config] is needed to save YAML
@@ -14,7 +14,7 @@ marshal-ai ui                        # or: marshal-ai ui path/to/project
 Your browser opens. Nothing of your project is run: the map is read from
 `marshal-workflow.json`, or from the code if there is no such file.
 
-![The map, with one tool open: what each set of rules says about it](images/builder.png)
+![The map, with one tool open: what each set of rules says about it](../images/builder.png)
 
 ## What you can do
 
@@ -46,7 +46,7 @@ the project has an audit trail, one entry records who saved and the old and new
 rules versions, not the rules.
 
 A limit on one tool, or a guardrail for one team or country, becomes its own
-[layer](layers.md). Layers combine to the strictest answer, so it can't loosen
+[layer](../guides/layers.md). Layers combine to the strictest answer, so it can't loosen
 what was there. An exception is the only thing that does.
 
 ## Who can reach it

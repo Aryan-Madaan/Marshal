@@ -28,7 +28,7 @@ All code is in `src/marshal_ai/`.
 | `scan.py`, `defend.py`, `logs.py`, `redteam.py`, `replay.py` | Checking projects, trails and rules |
 
 Also: `tests/`, `examples/` (CI runs every one), `docs/`, `clients/CONTRACT.md`
-(what clients in other languages must do), `DESIGN_DECISIONS.md` (why),
+(what clients in other languages must do), `docs/design/` (why),
 `SECURITY.md` (what is defended, and known limits).
 
 ## Rules that never break
@@ -128,7 +128,7 @@ lookbehinds. Add it to `ADVERSARIAL` in `tests/test_sensitive.py`. Add it to
 3. Governed tools must include every route the framework has. Refuse, or
    raise for, the ones you cannot reach.
 4. Add an extra in `pyproject.toml`, name the version you checked in the
-   docstring, add it to `docs/frameworks.md`, `_ELSEWHERE` in `__init__.py`
+   docstring, add it to `docs/guides/frameworks.md`, `_ELSEWHERE` in `__init__.py`
    and the skill, and test against the real library.
 
 ## Common mistakes

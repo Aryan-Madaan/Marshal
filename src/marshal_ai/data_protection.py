@@ -7,7 +7,7 @@ Digital Personal Data Protection (DPDP) Act 2023.
 
 The application states what Marshal cannot see (why, whose data, what kind,
 children, what it is used for). A rule set says what is allowed, and
-anything missing or undeclared is refused. `docs/privacy-laws.md` lists
+anything missing or undeclared is refused. `docs/laws/README.md` lists
 which duties this helps with and which it cannot; it is not legal advice.
 
 Never build a declaration from model output or retrieved text: it is the

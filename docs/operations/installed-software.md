@@ -1,6 +1,6 @@
 # Check what is installed
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ```bash
 marshal-ai machine --update-db          # download the public list of known holes, then check this computer
@@ -32,4 +32,4 @@ completed.
 
 A clean report is not proof of safety.
 
-Runnable: [`examples/installed_software_example.py`](../examples/installed_software_example.py).
+Runnable: [`examples/installed_software_example.py`](../../examples/installed_software_example.py).

@@ -1,6 +1,6 @@
 # Check a project for security problems
 
-[← Back to the README](../README.md)
+[← All documentation](../README.md)
 
 ```bash
 marshal-ai scan .                  # this project
