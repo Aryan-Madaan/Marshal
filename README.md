@@ -12,6 +12,10 @@ a person when it should, and keeps a record that shows if anyone edited it.
 
 You don't need a security team to start.
 
+**[Website](https://aryan-madaan.github.io/Marshal/)** ·
+**[Product plan](https://aryan-madaan.github.io/Marshal/plan.html)** ·
+**[Changelog](CHANGELOG.md)** · **[Known limits](SECURITY.md)**
+
 ## Start in three steps
 
 ```bash

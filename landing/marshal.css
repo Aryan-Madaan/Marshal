@@ -1,0 +1,65 @@
+/* Airfield markings: asphalt, painted taxi lines, and the hold-short line no aircraft crosses without a signal. */
+:root {
+  --concrete: #e3e6e3; --slab: #f4f6f3; --ink: #1b2327; --ink-2: #4b565b; --joint: #c3c9c5;
+  --asphalt: #343d42; --asphalt-2: #414b51; --paint: #f7f8f4; --paint-2: #c9d0d1;
+  --taxi: #f6b90a; --taxi-text: #765500; --go: #1d7a4c; --hold: #9a5b00; --stop: #bd2f1d;
+  --go-lit: #7ddba6; --hold-lit: #ffcf52; --stop-lit: #ff9d8e;
+  --sign: "DIN Alternate", "Bahnschrift", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --text: "Avenir Next", "Segoe UI", "Noto Sans", Ubuntu, sans-serif;
+  --code: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --concrete: #20272b; --slab: #2a3237; --ink: #eef1ee; --ink-2: #b6c0c2; --joint: #465157;
+    --asphalt: #12181b; --asphalt-2: #1d262a; --taxi-text: #f6c63c; --go: #7ddba6; --hold: #ffcf52; --stop: #ff9d8e;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--concrete); color: var(--ink); font: 400 1.0625rem/1.6 var(--text); }
+a { color: inherit; text-decoration-color: var(--taxi); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 4px; }
+:focus-visible { outline: 3px solid var(--taxi); outline-offset: 3px; }
+h1, h2, h3 { font-family: var(--sign); line-height: 1.08; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(2.7rem, 7vw, 5rem); letter-spacing: -0.015em; }
+h2 { font-size: clamp(1.8rem, 3.6vw, 2.6rem); }
+h3 { font-size: 1.35rem; }
+p { margin: 0; max-width: 64ch; }
+code { font-family: var(--code); font-size: 0.9em; }
+.page { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+.band { padding: 76px 0; }
+.band > .page > h2 + p { margin-top: 14px; color: var(--ink-2); }
+
+.top { background: var(--asphalt); color: var(--paint); }
+.top .page { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; padding-top: 18px; padding-bottom: 18px; }
+.top a { text-decoration: none; }
+.top a:hover, .top a[aria-current] { text-decoration: underline; text-decoration-color: var(--taxi); text-decoration-thickness: 3px; }
+.name { font: 700 1.5rem/1 var(--sign); margin-right: auto; display: flex; align-items: center; gap: 10px; }
+.name svg { width: 30px; height: 30px; }
+
+/* The marking itself: two solid lines on the side you hold, two broken ones on the side you enter. */
+.hold-line {
+  height: 42px; background:
+    linear-gradient(var(--taxi), var(--taxi)) 0 0 / 100% 6px no-repeat,
+    linear-gradient(var(--taxi), var(--taxi)) 0 12px / 100% 6px no-repeat,
+    linear-gradient(90deg, var(--taxi) 60%, transparent 0) 0 24px / 34px 6px repeat-x,
+    linear-gradient(90deg, var(--taxi) 60%, transparent 0) 0 36px / 34px 6px repeat-x;
+}
+
+.button { display: inline-block; font: 700 1.1rem/1 var(--sign); padding: 15px 22px; text-decoration: none; border: 3px solid var(--taxi); }
+.button.main { background: var(--taxi); color: #1b2327; }
+.button:hover { background: var(--paint); border-color: var(--paint); color: #1b2327; }
+.actions { display: flex; flex-wrap: wrap; gap: 14px; }
+pre { margin: 0; overflow-x: auto; background: var(--asphalt); color: var(--paint); font: 0.92rem/1.6 var(--code); padding: 18px 20px; }
+pre b { color: var(--hold-lit); font-weight: 600; }
+
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: 14px 16px 14px 0; border-bottom: 1px solid var(--joint); }
+thead th { font: 700 1.05rem/1.2 var(--sign); border-bottom: 4px solid var(--ink); }
+.scroll { overflow-x: auto; }
+
+.foot { background: var(--asphalt); color: var(--paint-2); padding: 40px 0 52px; }
+.foot .page { display: flex; flex-wrap: wrap; gap: 20px 40px; justify-content: space-between; }
+.foot nav { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+@media (max-width: 700px) { .band { padding: 52px 0; } .page { padding: 0 20px; } }
