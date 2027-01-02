@@ -274,29 +274,39 @@ def _finite(text: str) -> float:
     return number
 
 
-def _check(value: Any, depth: int = 0) -> None:
+def _check(value: Any, left: int) -> None:
     """Bound the nesting, and refuse lone surrogates: they survive `json.loads`
     but can't be encoded, so they'd fail later, inside the audit write."""
-    if depth > MAX_DEPTH:
+    if left < 0:
         raise ValueError("nested too deeply")
     if isinstance(value, str):
         value.encode("utf-8")
     elif isinstance(value, dict):
         for key, item in value.items():
-            _check(key, depth)
-            _check(item, depth + 1)
+            _check(key, left)
+            _check(item, left - 1)
     elif isinstance(value, list):
         for item in value:
-            _check(item, depth + 1)
+            _check(item, left - 1)
+
+
+def parse_json(data: bytes, max_depth: int = MAX_DEPTH) -> Any:
+    """`data` as JSON with one possible reading, or ValueError: UTF-8 only, no
+    repeated keys (two parsers could disagree), no NaN, bounded nesting."""
+    try:
+        value = json.loads(
+            data.decode("utf-8"), object_pairs_hook=_unique_keys, parse_float=_finite, parse_constant=_finite
+        )
+        _check(value, max_depth)
+    except RecursionError:
+        raise ValueError("nested too deeply") from None
+    return value
 
 
 def _parse(body: bytes) -> dict[str, Any]:
     try:
-        data = json.loads(
-            body.decode("utf-8"), object_pairs_hook=_unique_keys, parse_float=_finite, parse_constant=_finite
-        )
-        _check(data)
-    except (ValueError, RecursionError):
+        data = parse_json(body)
+    except ValueError:
         raise _Refused(400, "body is not strict JSON") from None
     if not isinstance(data, dict):
         raise _Refused(400, "body must be a JSON object")

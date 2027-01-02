@@ -122,9 +122,6 @@ class FlowTracker:
     def _key(self, principal: Principal) -> str:
         return f"{self._name}:{self._session_key(principal)}"
 
-    def session_of(self, principal: Principal) -> str:
-        return self._session_key(principal)
-
     def labels(self, principal: Principal) -> frozenset[str]:
         """What this session has touched, and what every session it acts for
         has touched: an agent can't shed its labels by handing the work to

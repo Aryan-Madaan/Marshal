@@ -27,7 +27,6 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal, Optional
 
-Scalar = "str | int | float | bool"
 _FIELD = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)*$")
 
 

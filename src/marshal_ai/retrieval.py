@@ -27,7 +27,6 @@ class Document:
 # pushdown filter from the policy (e.g. a Chroma `where` clause) instead of
 # RetrievalGuard always fetching everything and filtering after the fact.
 Retriever = Callable[..., Iterable[Document]]
-AsyncRetriever = Callable[..., Any]  # returns an awaitable[Iterable[Document]]
 
 
 def _accepts_filter(retriever: Callable[..., Any]) -> bool:

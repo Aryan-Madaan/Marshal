@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from marshal_ai import service
 from marshal_ai._runctx import current_parent_run_id, current_run_id
 from marshal_ai.audit import AuditSink, register_entry_type
 from marshal_ai.config import PolicyConfigError
@@ -19,7 +20,6 @@ from marshal_ai.models import ModelGuard, ModelPolicy
 from marshal_ai.policy import Principal
 from marshal_ai.project import load_project
 from marshal_ai.quarantine import Quarantine, QuarantineModelPolicy
-from marshal_ai.service import _finite, _unique_keys
 from marshal_ai.tools import ApprovalHandler, AutoApprove, ToolCallRequest, ToolGuard, ToolPolicy
 
 _log = logging.getLogger("marshal_ai")
@@ -40,31 +40,8 @@ def valid_name(value: str, what: str) -> str:
 # ---- strict JSON ------------------------------------------------------------
 
 
-def _check(value: Any, depth: int) -> None:
-    if depth > MAX_DEPTH:
-        raise ValueError("nested too deeply")
-    if isinstance(value, str):
-        value.encode("utf-8")  # a lone surrogate survives json.loads and breaks later
-    elif isinstance(value, dict):
-        for key, item in value.items():
-            _check(key, depth)
-            _check(item, depth + 1)
-    elif isinstance(value, list):
-        for item in value:
-            _check(item, depth + 1)
-
-
 def parse_json(data: bytes) -> Any:
-    """`data` as JSON with one possible reading, or ValueError: UTF-8 only, no
-    repeated keys (two parsers could disagree), no NaN, bounded nesting."""
-    try:
-        value = json.loads(
-            data.decode("utf-8"), object_pairs_hook=_unique_keys, parse_float=_finite, parse_constant=_finite
-        )
-        _check(value, 0)
-    except RecursionError:
-        raise ValueError("nested too deeply") from None
-    return value
+    return service.parse_json(data, MAX_DEPTH)
 
 
 def encode_json(value: Any) -> bytes:
