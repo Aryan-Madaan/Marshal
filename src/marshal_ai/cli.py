@@ -361,7 +361,10 @@ def _read_trail(path: str, since: float) -> "tuple[Optional[list[AuditableEvent]
 
 def cmd_defend(args: argparse.Namespace) -> None:
     from marshal_ai.alerts import Alert, AlertManager
-    from marshal_ai.defend import HISTORY_SECONDS, contain, defense_alerts, detect, render_defense_report
+    from marshal_ai.defend import (
+        HISTORY_SECONDS, _latest_alerts, contain, defense_alerts, detect, render_defense_report,
+    )
+    from marshal_ai.findings import VendorAlert
     from marshal_ai.logs import _looks_like_logs, read_logs
     from marshal_ai.quarantine import Quarantine
 
@@ -388,7 +391,11 @@ def cmd_defend(args: argparse.Namespace) -> None:
             trails[label] = entries
         if problem:
             problems[label or path] = problem
-    detections = detect(trails, window_seconds=args.window, now=now) if trails else []
+    detections = detect(trails, window_seconds=args.window, now=now,
+                        terraform_accounts=args.terraform_account) if trails else []
+    closed = _latest_alerts(
+        ("", entry) for entries in trails.values() for entry in entries if isinstance(entry, VendorAlert)
+    )[1]
 
     # A single sound trail takes the actions itself. With several none is the obvious place, and one that is
     # unreadable or fails verification must not be written to.
@@ -413,7 +420,7 @@ def cmd_defend(args: argparse.Namespace) -> None:
             if read.first is not None:
                 span = (f", {time.strftime('%Y-%m-%d %H:%M', time.gmtime(read.first))} to "
                         f"{time.strftime('%Y-%m-%d %H:%M', time.gmtime(read.last))} UTC")
-            _print_safe_lines(f"Read {label or paths[label]}: {read.records} log record(s) in {read.files} "
+            _print_safe_lines(f"Read {label or paths[label]}: {read.records} record(s) in {read.files} "
                               f"file(s){span}.")
             if read.assumed_utc:
                 print("  Times without a year or zone were read as UTC, with the year taken from the file's date.")
@@ -422,6 +429,8 @@ def cmd_defend(args: argparse.Namespace) -> None:
                 _print_safe_lines(f"Read {label}: {len(entries)} entries.")
         if trails:
             _print_safe_lines(render_defense_report(detections, actions, args.quarantine or "quarantine.db"))
+        if closed:
+            print(f"Left out: {closed} alert(s) the vendor marks resolved, suppressed, archived, muted or passed.")
         if args.alerts:
             alerts = defense_alerts(detections, actions, quarantine, args.quarantine or "quarantine.db")
             alerts += [
@@ -769,15 +778,17 @@ def build_parser() -> argparse.ArgumentParser:
     h_parser.add_argument("--window", type=float, default=900.0, help="Trailing window in seconds (default 900)")
     h_parser.set_defaults(func=cmd_health)
 
-    d_parser = subparsers.add_parser("defend", help="Find attacks in audit trails and exported logs and, if asked, contain agents")
+    d_parser = subparsers.add_parser("defend", help="Find attacks in audit trails, exported logs and cloud alerts")
     d_parser.add_argument("trails", nargs="+", metavar="[name=]path",
-                          help="Audit trails (.jsonl or .db), and exported log files or folders")
+                          help="Audit trails (.jsonl or .db); exported log and alert files or folders; - for stdin")
     d_parser.add_argument("--window", type=float, default=900.0, help="Trailing window in seconds (default 900)")
     d_parser.add_argument("--quarantine", help="Quarantine database; without --contain, only preview")
     d_parser.add_argument("--contain", choices=["low", "medium", "high", "critical"],
                           help="Quarantine agents found at this severity or above")
     d_parser.add_argument("--alerts", help="Record the findings in this AlertManager database")
     d_parser.add_argument("--never", action="append", default=[], metavar="agent:ID", help="Never contain (repeatable)")
+    d_parser.add_argument("--terraform-account", action="append", default=[], metavar="ID",
+                          help="The account Terraform runs as; report cloud changes by others (repeatable)")
     d_parser.set_defaults(func=cmd_defend)
 
     i_parser = subparsers.add_parser("inventory", help="Agents, tools, MCP servers and models as a Mermaid graph")

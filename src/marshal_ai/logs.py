@@ -6,8 +6,10 @@
     read = read_logs("cloudtrail-folder/")     # a file or a folder; no credentials, no network
     detections = detect({"aws": read.events})  # check read.problems before trusting "nothing found"
 
-AWS CloudTrail, Azure Activity Log, Microsoft Entra sign-in logs, Google Cloud Audit Logs, the GitHub
-organisation audit log and Linux sshd `auth.log`/`secure`, recognised by content, plain or gzip.
+AWS CloudTrail, Azure Activity Log, Microsoft Entra sign-in logs, Google Cloud Audit Logs, Oracle Cloud
+Audit, Alibaba Cloud ActionTrail, the GitHub organisation audit log and Linux sshd `auth.log`/`secure`,
+recognised by content, plain or gzip. Alerts the clouds already raised are read too (`marshal_ai.findings`).
+A path of "-" reads standard input.
 
 Only what a rule uses is kept. A raw record is never stored: request parameters contain secrets. Everything
 in these files can be chosen by an attacker, so each kept string is cut short and made safe to print, reading
@@ -24,13 +26,17 @@ import json
 import os
 import re
 import stat
+import sys
+import time
 import zlib
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterator, Optional, Union
 
-from marshal_ai._terminal import _terminal_safe
+from marshal_ai._fields import _clean, _dict, _epoch, _flat, _list
+from marshal_ai.findings import VendorAlert, _alert_parser
 
 __all__ = ["LogEvent", "LogRead", "read_logs"]
 
@@ -51,21 +57,22 @@ class LogEvent:
 
     `action` is "signin" (a password could have been guessed), "key_signin", "denied", "logging_off",
     "admin", "key_for_other", "grant" (only telling after a suspicious sign-in), "public", "secret_read",
-    "delete" or "other" (kept because the root user did it). `name` is the vendor's own operation name."""
+    "delete" or "other" (kept because the root user did it). `name` is the vendor's own operation name, as
+    "service:operation" for "denied"."""
 
     timestamp: float
     principal_id: str  # the account that did it
     action: str
     outcome: str  # "success" | "failure"
     source: str = ""  # address
-    provider: str = ""  # "aws" | "azure" | "entra" | "gcp" | "github" | "ssh"
+    provider: str = ""  # "aws" | "azure" | "entra" | "gcp" | "oci" | "alibaba" | "github" | "ssh"
     name: str = ""
     target: str = ""
     event_id: str = ""  # the same event delivered twice has the same one
     root: bool = False  # the AWS root user, or root by password over ssh
     automatic: bool = False  # a cloud service acting itself: bursts from it say nothing
     console: bool = False  # made by a web console page, which is refused many things just by loading
-    terraform: bool = False  # the caller's user agent names Terraform (Google Cloud only; the caller chooses it)
+    terraform: bool = False  # the user agent names Terraform (Google, Oracle, Alibaba; the caller chooses it)
 
     def to_dict(self) -> dict[str, Any]:
         return {"kind": "log", **asdict(self)}
@@ -75,7 +82,7 @@ class LogEvent:
 class LogRead:
     """What `read_logs` got. Anything in `problems` means the events do not cover everything it was given."""
 
-    events: list[LogEvent] = field(default_factory=list)
+    events: list[Union[LogEvent, VendorAlert]] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     files: int = 0
     records: int = 0  # records or lines understood, whether or not a rule uses them
@@ -83,50 +90,13 @@ class LogRead:
     first: Optional[float] = None
     last: Optional[float] = None
     assumed_utc: bool = False  # some times had no year or zone
+    partial: int = 0  # exports that say there are more pages than they hold
 
-    def _saw(self, at: float) -> None:
+    def _saw(self, at: Optional[float]) -> None:
         self.records += 1
-        self.first = at if self.first is None else min(at, self.first)
-        self.last = at if self.last is None else max(at, self.last)
-
-
-# --- field helpers ---------------------------------------------------------------------------------
-
-
-def _clean(value: Any) -> str:
-    """A string from a log, short and unable to break or forge a printed line."""
-    if not isinstance(value, str):
-        return ""
-    text = _terminal_safe(value[:256]).replace("\u2028", " ").replace("\u2029", " ")
-    return text.encode("utf-8", "backslashreplace").decode("utf-8")
-
-
-def _dict(value: Any) -> dict:
-    """A nested object, whether logged as one or as JSON text; {} for anything else."""
-    if isinstance(value, str) and value.lstrip().startswith("{"):
-        try:
-            value = json.loads(value)
-        except (ValueError, RecursionError):
-            return {}
-    return value if isinstance(value, dict) else {}
-
-
-def _list(value: Any) -> list:
-    return value if isinstance(value, list) else []
-
-
-def _epoch(value: Any) -> float:
-    """ISO 8601 text, or GitHub's milliseconds. Raises ValueError for anything else."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        at = value / 1000.0
-    elif isinstance(value, str):
-        moment = datetime.fromisoformat(value)
-        at = (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).timestamp()
-    else:
-        raise ValueError("no time")
-    if not 0 < at < 10_000_000_000:
-        raise ValueError("time out of range")
-    return at
+        if at is not None:
+            self.first = at if self.first is None else min(at, self.first)
+            self.last = at if self.last is None else max(at, self.last)
 
 
 def _event(at: float, account: Any, action: str, provider: str, outcome: str = "success", **extra: Any) -> LogEvent:
@@ -207,10 +177,26 @@ def _aws_open_ports(request: dict) -> list[int]:
     return found
 
 
+def _aws_public_acl(request: dict) -> bool:
+    canned = request.get("x-amz-acl")
+    if any(v in ("public-read", "public-read-write", "authenticated-read") for v in _list(canned) or [canned]):
+        return True
+    grants = _dict(_dict(request.get("AccessControlPolicy")).get("AccessControlList")).get("Grant")
+    return any(
+        str(_dict(_dict(grant).get("Grantee")).get("URI")).endswith(("/global/AllUsers", "/global/AuthenticatedUsers"))
+        for grant in (grants if isinstance(grants, list) else [grants])
+    )
+
+
 def _aws_change(service: str, name: str, identity: dict, request: dict) -> Optional[tuple[str, str]]:
     """(action, target) for an operation that succeeded and matters."""
     if service == "cloudtrail" and name in ("StopLogging", "DeleteTrail"):
         return "logging_off", request.get("name")
+    if service == "guardduty" and (name == "DeleteDetector"
+                                   or name == "UpdateDetector" and request.get("enable") is False):
+        return "logging_off", request.get("detectorId")
+    if service == "securityhub" and name == "DisableSecurityHub":
+        return "logging_off", "Security Hub"
     if service == "iam":
         who = request.get("userName") or request.get("roleName") or request.get("groupName")
         if name in ("AttachUserPolicy", "AttachRolePolicy", "AttachGroupPolicy"):
@@ -225,7 +211,8 @@ def _aws_change(service: str, name: str, identity: dict, request: dict) -> Optio
     if service == "s3":
         if name == "DeleteAccountPublicAccessBlock":
             return "public", "the account-wide S3 public access block"
-        if name == "PutBucketPolicy" and _public_policy(_dict(request.get("bucketPolicy"))):
+        if (name == "PutBucketPolicy" and _public_policy(_dict(request.get("bucketPolicy")))
+                or name in ("PutBucketAcl", "CreateBucket") and _aws_public_acl(request)):
             return "public", request.get("bucketName")
     if service == "ec2" and name == "AuthorizeSecurityGroupIngress":
         ports = _aws_open_ports(request)
@@ -338,6 +325,10 @@ def _azure(record: dict) -> list[LogEvent]:
         ports = _azure_open_ports(body)
         if ports:
             action, target = "public", f"{resource.rsplit('/', 1)[-1]} {_ports(ports)}"
+    elif (op == "microsoft.security/pricings/delete" and done
+          or op == "microsoft.security/pricings/write"
+          and str(_lower_keys(body.get("properties")).get("pricingtier")).lower() == "free"):
+        action = "logging_off"  # a Defender for Cloud plan switched off
     elif op in _AZURE_DELETES and done:
         action = "delete"
     if not action:
@@ -389,6 +380,8 @@ def _gcp_changes(method: str, payload: dict) -> Iterator[tuple[str, str]]:
         yield "logging_off", resource
     elif low.endswith(("setiampolicy", "setiampermissions")):
         delta = _dict(_dict(payload.get("serviceData")).get("policyDelta"))
+        if any(_dict(change).get("action") == "REMOVE" for change in _list(delta.get("auditConfigDeltas"))):
+            yield "logging_off", f"audit logs of {resource}"
         for change in map(_dict, _list(delta.get("bindingDeltas"))):
             if change.get("action") != "ADD":
                 continue
@@ -438,6 +431,141 @@ def _gcp(record: dict) -> list[LogEvent]:
     ]
 
 
+# --- Oracle Cloud Audit ------------------------------------------------------------------------------
+
+_OCI_DELETES = ("deletebucket", "deleteautonomousdatabase", "terminatedbsystem", "schedulevaultdeletion",
+                "schedulekeydeletion", "schedulesecretdeletion")
+
+
+def _oci_change(service: str, name: str, data: dict) -> Optional[tuple[str, Any]]:
+    low, resource = name.lower(), data.get("resourcename")
+    if (("logging" in service and low in ("deletelog", "deleteloggroup"))
+            or ("cloudguard" in service and low == "deletetarget")):
+        return "logging_off", resource
+    if "identity" in service:
+        if low == "addusertogroup" and resource == "Administrators":  # the group a tenancy's admins are in
+            return "admin", resource
+        if low in ("addusertogroup", "createpolicy", "updatepolicy", "uploadapikey", "createauthtoken",
+                   "createcustomersecretkey"):
+            return "grant", resource
+    if low in ("createbucket", "updatebucket"):
+        access = _flat(data.get("additionaldetails")).get("publicaccesstype")
+        if access in ("ObjectRead", "ObjectReadWithoutList"):
+            return "public", resource
+    if low in _OCI_DELETES:
+        return "delete", resource
+    return None
+
+
+def _oci(record: dict) -> list[LogEvent]:
+    # The CLI prints "event-type" and "principal-name" where the log itself says "eventType" and "principalName".
+    envelope = _flat(record)
+    at = _epoch(envelope.get("eventtime"))
+    data = _flat(envelope["data"])
+    identity = _flat(data.get("identity"))
+    name = data["eventname"]
+    parts = str(envelope["eventtype"]).split(".")
+    service = parts[2].lower() if len(parts) > 3 else ""
+    account = identity.get("principalname") or identity.get("principalid")
+    common: dict[str, Any] = {
+        "source": identity.get("ipaddress"), "name": name,
+        "event_id": envelope.get("eventid"), "terraform": "terraform" in str(identity.get("useragent")).lower(),
+    }
+    status = str(_flat(data.get("response")).get("status") or "200")
+    if status in ("401", "403"):  # 404 also means "not allowed" here, and "not there"; it is not counted
+        return [_event(at, account, "denied", "oci", "failure", **{**common, "name": f"{service}:{name}"})]
+    change = _oci_change(service, name, data) if status.startswith("2") else None
+    return [_event(at, account, change[0], "oci", target=change[1], **common)] if change else []
+
+
+# --- Alibaba Cloud ActionTrail -------------------------------------------------------------------------
+
+_ALIBABA_DENIED = ("NoPermission", "Forbidden.RAM", "User.NoPermission", "NotAuthorized")
+_ALIBABA_BAD_PASSWORD = ("Authentication.Failed", "login_illegal_password")
+_ALIBABA_DELETES = {
+    ("oss", "DeleteBucket"): "BucketName", ("rds", "DeleteDBInstance"): "DBInstanceId",
+    ("kms", "ScheduleKeyDeletion"): "KeyId",
+}
+
+
+def _alibaba_open_ports(request: dict) -> list[int]:
+    rules: dict[str, dict] = {}  # "Permissions.1.PortRange" and plain "PortRange" are the same rule's parts
+    for key, value in request.items():
+        prefix, _, name = str(key).rpartition(".")
+        rules.setdefault(prefix, {})[name] = value
+    for i, rule in enumerate(_list(request.get("Permissions"))):
+        rules[f"list{i}"] = _dict(rule)
+    found: list[int] = []
+    for rule in rules.values():
+        if not any(rule.get(key) in _EVERYWHERE for key in ("SourceCidrIp", "Ipv6SourceCidrIp")):
+            continue
+        protocol = str(rule.get("IpProtocol")).lower()
+        if protocol == "all":
+            found += _ADMIN_PORTS
+        elif protocol == "tcp":
+            found += _covers(*str(rule.get("PortRange")).partition("/")[::2])
+    return found
+
+
+def _alibaba_change(service: str, name: str, identity: dict, request: dict) -> Optional[tuple[str, Any]]:
+    if service == "actiontrail" and name in ("StopLogging", "DeleteTrail"):
+        return "logging_off", request.get("Name")
+    if service == "ram":
+        who = request.get("UserName") or request.get("RoleName") or request.get("GroupName")
+        if name in ("AttachPolicyToUser", "AttachPolicyToRole", "AttachPolicyToGroup"):
+            admin = request.get("PolicyName") == "AdministratorAccess" and request.get("PolicyType") == "System"
+            return ("admin" if admin else "grant"), who
+        if name == "CreateAccessKey":
+            other = request.get("UserName") and request.get("UserName") != identity.get("userName")
+            return ("key_for_other" if other else "grant"), who or identity.get("userName")
+        if name in ("CreateLoginProfile", "AddUserToGroup"):
+            return "grant", who
+    if service == "ecs" and name == "AuthorizeSecurityGroup":
+        ports = _alibaba_open_ports(request)
+        if ports:
+            return "public", f"{request.get('SecurityGroupId')} {_ports(ports)}"
+    if service == "oss" and name == "PutBucketAcl":
+        if any(request.get(key) in ("public-read", "public-read-write") for key in ("x-oss-acl", "acl")):
+            return "public", request.get("BucketName")
+    if service == "kms" and name == "GetSecretValue":
+        return "secret_read", request.get("SecretName")
+    if (service, name) in _ALIBABA_DELETES:
+        return "delete", request.get(_ALIBABA_DELETES[service, name])
+    return None
+
+
+def _alibaba(record: dict) -> list[LogEvent]:
+    at = _epoch(record.get("eventTime"))
+    name, service = record["eventName"], str(record.get("serviceName")).lower()
+    identity, request = _dict(record.get("userIdentity")), _dict(record.get("requestParameters"))
+    kind, user, owner = identity.get("type"), identity.get("userName"), identity.get("accountId")
+    if kind == "root-account":
+        account = f"root@{owner}"
+    else:
+        account = f"{user}@{owner}" if user else identity.get("principalId") or kind
+    address = record.get("sourceIpAddress")
+    automatic = (kind == "system" or record.get("eventType") == "AliyunServiceEvent"
+                 or str(address).endswith(".aliyuncs.com"))
+    root = kind == "root-account" and not automatic
+    common: dict[str, Any] = {
+        "source": address, "name": name, "event_id": record.get("eventId"), "root": root, "automatic": automatic,
+        "terraform": "terraform" in str(record.get("userAgent")).lower(),
+    }
+    error = record.get("errorCode")
+    if name == "ConsoleSignin":
+        if error and error not in _ALIBABA_BAD_PASSWORD:
+            return []
+        return [_event(at, account, "signin", "alibaba", "failure" if error else "success", **common)]
+    if error:
+        if error in _ALIBABA_DENIED:
+            return [_event(at, account, "denied", "alibaba", "failure", **{**common, "name": f"{service}:{name}"})]
+        return []
+    change = _alibaba_change(service, name, identity, request)
+    if change is None:
+        return [_event(at, account, "other", "alibaba", **common)] if root else []
+    return [_event(at, account, change[0], "alibaba", target=change[1], **common)]
+
+
 # --- GitHub organisation audit log -------------------------------------------------------------------
 
 
@@ -465,9 +593,16 @@ def _github(record: dict) -> list[LogEvent]:
 # --- which vendor wrote a JSON record ------------------------------------------------------------------
 
 
-def _parser(record: Any) -> Optional[Callable[[dict], list[LogEvent]]]:
+def _parser(record: Any) -> Optional[Callable[[dict], list]]:
     if not isinstance(record, dict) or ("kind" in record and "principal_id" in record):  # Marshal's own trail
         return None
+    if alert := _alert_parser(record):
+        return alert
+    if str(record.get("eventType") or record.get("event-type")).lower().startswith("com.oraclecloud."):
+        return _oci
+    if "eventName" in record and "eventTime" in record and (
+            "acsRegion" in record or ("serviceName" in record and "awsRegion" not in record)):
+        return _alibaba
     if "eventSource" in record and "eventName" in record and "eventTime" in record:
         return _cloudtrail
     if isinstance(record.get("protoPayload"), dict):
@@ -484,19 +619,45 @@ def _parser(record: Any) -> Optional[Callable[[dict], list[LogEvent]]]:
     return None
 
 
+# Keys the exports wrap their lists in: CloudTrail, Azure storage, Microsoft APIs, `aws cloudtrail lookup-events` and
+# ActionTrail, AWS and OCSF findings, Alibaba Security Center.
+_WRAPPERS = ("Records", "records", "value", "Events", "Findings", "findings", "listFindingsResults", "SuspEvents")
+_NEXT_PAGE = ("NextToken", "nextToken", "nextPageToken", "nextLink", "@odata.nextLink", "opc-next-page")
+
+
+def _unwrap(value: Any) -> Optional[list]:
+    """The list inside a wrapper, or None if this is a record."""
+    if not isinstance(value, dict):
+        return None
+    for key in _WRAPPERS:
+        if isinstance(value.get(key), list):
+            return value[key]
+    # The Oracle CLI: {"data": [...]} or {"data": {"items": [...]}}. A record's "data" is not a list.
+    data = value.get("data")
+    if isinstance(data, dict) and set(data) == {"items"}:
+        data = data["items"]
+    return data if isinstance(data, list) and all(str(key) == "data" or key.startswith("opc-") for key in value) else None
+
+
+def _more_pages(value: dict) -> bool:
+    if any(value.get(key) for key in _NEXT_PAGE):
+        return True
+    page, size, total = (value.get(key) for key in ("CurrentPage", "PageSize", "TotalCount"))
+    return all(isinstance(n, int) for n in (page, size, total)) and page * size < total
+
+
 def _records(value: Any) -> Iterator[Any]:
     """The records in one parsed document or line, out of whichever wrapper the export used."""
-    if isinstance(value, dict):
-        if "digestStartTime" in value:  # CloudTrail's integrity digest files sit beside the logs; no events
-            return
-        for key in ("Records", "records", "value"):
-            if isinstance(value.get(key), list):
-                yield from value[key]
-                return
-    if isinstance(value, list):
-        yield from value
-    else:
-        yield value
+    if isinstance(value, dict) and "digestStartTime" in value:
+        return  # CloudTrail's integrity digest files sit beside the logs; no events
+    items = _unwrap(value)
+    if items is None:
+        items = value if isinstance(value, list) else [value]
+    for item in items:
+        # `aws cloudtrail lookup-events` returns each record as JSON text.
+        if isinstance(item, dict) and isinstance(item.get("CloudTrailEvent"), str):
+            item = _dict(item["CloudTrailEvent"]) or item
+        yield item
 
 
 # --- sshd ------------------------------------------------------------------------------------------
@@ -596,7 +757,13 @@ def _lines(stream: BinaryIO, limit: int, total: int) -> Iterator[Optional[bytes]
         yield None if long else chunk.rstrip(b"\r\n")
 
 
+_TIME_KEYS = ("eventTime", "eventTimestamp", "time", "timestamp", "createdDateTime", "created_at", "@timestamp",
+              "event-time")
+
+
 def _take(value: Any, out: LogRead) -> None:
+    if _unwrap(value) is not None and _more_pages(value):
+        out.partial += 1
     for record in _records(value):
         try:
             parse = _parser(record)
@@ -604,10 +771,10 @@ def _take(value: Any, out: LogRead) -> None:
                 out.unreadable += 1
                 continue
             events = parse(record)
-            at = _epoch(next(filter(None, map(record.get, (
-                "eventTime", "eventTimestamp", "time", "timestamp", "createdDateTime", "created_at", "@timestamp",
-            )))))
-        except (AttributeError, KeyError, TypeError, ValueError, OverflowError, RecursionError, StopIteration):
+            # A record no rule uses still counts towards the time span read.
+            stamp = next(filter(None, map(record.get, _TIME_KEYS)), None)
+            at = events[0].timestamp if events else None if stamp is None else _epoch(stamp)
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError, RecursionError):
             out.unreadable += 1
             continue
         out._saw(at)
@@ -668,27 +835,50 @@ def _read_stream(stream: BinaryIO, modified: float, out: LogRead) -> None:
             raise _TooBig
 
 
-def _read_file(path: str, flags: int, out: LogRead) -> None:
-    unreadable = out.unreadable
+def _read_into(name: str, out: LogRead, load: Callable[[], None]) -> None:
+    unreadable, partial = out.unreadable, out.partial
     try:
+        load()
+        out.files += 1
+    except _TooBig:
+        out.problems.append(f"{name}: too large to read in full; split the export into smaller files")
+    except ValueError as exc:
+        out.problems.append(f"{name}: {exc}")
+    except (OSError, EOFError, zlib.error) as exc:
+        out.problems.append(f"{name}: could not be read ({type(exc).__name__})")
+    if out.unreadable > unreadable:
+        out.problems.append(f"{name}: {out.unreadable - unreadable} record(s) or line(s) not recognised")
+    if out.partial > partial:
+        out.problems.append(f"{name}: the export says there are more pages; export all of them")
+
+
+def _read_bytes(raw: BinaryIO, modified: float, out: LogRead) -> None:
+    zipped = raw.read(2) == b"\x1f\x8b"
+    raw.seek(0)
+    _read_stream(gzip.GzipFile(fileobj=raw) if zipped else raw, modified, out)
+
+
+def _read_file(path: str, flags: int, out: LogRead) -> None:
+    def load() -> None:
         # Non-blocking, so that a named pipe in the folder is refused rather than waited on.
-        flags |= os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-        with os.fdopen(os.open(path, flags), "rb") as raw:
+        opened = flags | os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(path, opened), "rb") as raw:
             status = os.fstat(raw.fileno())
             if not stat.S_ISREG(status.st_mode):
                 raise ValueError("is not a regular file")
-            zipped = raw.read(2) == b"\x1f\x8b"
-            raw.seek(0)
-            _read_stream(gzip.GzipFile(fileobj=raw) if zipped else raw, status.st_mtime, out)
-        out.files += 1
-    except _TooBig:
-        out.problems.append(f"{_clean(path)}: too large to read in full; split the export into smaller files")
-    except ValueError as exc:
-        out.problems.append(f"{_clean(path)}: {exc}")
-    except (OSError, EOFError, zlib.error) as exc:
-        out.problems.append(f"{_clean(path)}: could not be read ({type(exc).__name__})")
-    if out.unreadable > unreadable:
-        out.problems.append(f"{_clean(path)}: {out.unreadable - unreadable} record(s) or line(s) not recognised")
+            _read_bytes(raw, status.st_mtime, out)
+
+    _read_into(_clean(path), out, load)
+
+
+def _read_stdin(out: LogRead) -> None:
+    def load() -> None:
+        data = sys.stdin.buffer.read(MAX_DOCUMENT_BYTES + 1)
+        if len(data) > MAX_DOCUMENT_BYTES:
+            raise _TooBig
+        _read_bytes(BytesIO(data), time.time(), out)
+
+    _read_into("standard input", out, load)
 
 
 def read_logs(path: Union[str, Path]) -> LogRead:
@@ -696,6 +886,9 @@ def read_logs(path: Union[str, Path]) -> LogRead:
     `problems`. Symlinks inside a folder are not followed."""
     out = LogRead()
     path = str(path)
+    if path == "-":
+        _read_stdin(out)
+        return out
     if not os.path.isdir(path):
         _read_file(path, 0, out)
         return out
@@ -724,7 +917,7 @@ def read_logs(path: Union[str, Path]) -> LogRead:
 def _looks_like_logs(path: Union[str, Path]) -> bool:
     """Whether a file or folder given to `defend` is exported logs rather than one of Marshal's audit trails."""
     path = str(path)
-    if os.path.isdir(path):
+    if path == "-" or os.path.isdir(path):
         return True
     try:
         if not stat.S_ISREG(os.stat(path).st_mode):
@@ -752,4 +945,4 @@ def _looks_like_logs(path: Union[str, Path]) -> bool:
             return not path.endswith(".jsonl")
         # The first line of a document laid out over many; an audit trail has one whole record per line.
         return '"principal_id"' not in line and (line.startswith("[") or line.endswith(("{", "[", ",")))
-    return any(_parser(record) for record in _records(value)) or value in ([], {"Records": []})
+    return any(_parser(record) for record in _records(value)) or value == [] or _unwrap(value) == []

@@ -49,7 +49,8 @@ agent look hostile can get it stopped. The guards against that are:
 Exported cloud, code-host and server logs (`marshal_ai.logs`) can be given to `detect` the same way.
 Their events are about accounts, not agents, have rules of their own and are never contained: Marshal has
 no access to those accounts. They are judged over everything read, not only the trailing window, because an
-export is usually hours or days old.
+export is usually hours or days old. Alerts a cloud already raised (`marshal_ai.findings`) are shown beside
+them with the vendor's severity and words; only critical and high ones are shown or alerted, the rest counted.
 
 Principal ids are trusted as written. If callers can choose their own
 principal id, they can choose whose behaviour it looks like.
@@ -67,6 +68,7 @@ from typing import Callable, Iterable, Mapping, Optional, Union
 
 from marshal_ai.alerts import Alert
 from marshal_ai.audit import AuditableEvent, AuditSink
+from marshal_ai.findings import VendorAlert
 from marshal_ai.flow import UNTRUSTED_CONTENT, FlowLabelEntry
 from marshal_ai.logs import LogEvent
 from marshal_ai.mcp import MCPToolDefinitionEntry
@@ -94,6 +96,8 @@ _GUESS_SECONDS = 3600.0  # failed sign-ins this long before a success count agai
 _AFTER_GUESS_SECONDS = 86_400.0  # access granted this long after one is treated as the attacker's
 _BURST_SECONDS = 600.0
 _PROBED_SERVICES = 3
+_CHANGES = ("admin", "key_for_other", "grant", "public", "logging_off")
+_CLOUDS = ("aws", "azure", "gcp", "oci", "alibaba")
 # The first thing to do by hand about an account, by where it lives.
 _FIRST_STEP = {
     "aws": "in the AWS console under IAM, deactivate this identity's access keys and change its password (for a "
@@ -102,6 +106,10 @@ _FIRST_STEP = {
              "an application, delete its client secrets)",
     "entra": "in the Microsoft Entra admin center, open the user, revoke their sessions and reset the password",
     "gcp": "suspend the user in the Google Admin console, or for a service account disable it in IAM",
+    "oci": "in the Oracle Cloud console under Identity, remove this user's API keys and auth tokens and reset their "
+           "password",
+    "alibaba": "in the Alibaba Cloud RAM console, disable this identity's AccessKeys and reset its password (for the "
+               "root account, change its password and delete its AccessKeys)",
     "github": "in your GitHub organisation under People, remove this member until you have spoken to them",
     "ssh": "on that server, lock the account's password (sudo passwd -l <user>), remove keys you do not know "
            "from its authorized_keys and end its sessions",
@@ -202,10 +210,10 @@ RULES: dict[str, DefenseRule] = {rule.id: rule for rule in (
     ),
     DefenseRule(
         "logging_off", "critical", 1,
-        "switched off audit logging or a sign-in protection",
-        "An intruder turns off the record, or the second lock, before doing what they came to do.",
+        "switched off logging, threat detection or a sign-in protection",
+        "An intruder turns off the record, the alarm or the second lock before doing what they came to do.",
         "Turn it back on now, then go through what this account did before and after.",
-        "Somebody was replacing or tidying up a log trail or sign-in setup on purpose.",
+        "Somebody was replacing or tidying up a log trail, a security tool or sign-in setup on purpose.",
         "",
     ),
     DefenseRule(
@@ -278,6 +286,15 @@ RULES: dict[str, DefenseRule] = {rule.id: rule for rule in (
         "A planned clean-up, or a test environment being torn down.",
         "",
     ),
+    DefenseRule(
+        "changed_outside_terraform", "medium", 1,
+        "changed access, exposure or logging, and is not the account you named for Terraform",
+        "If everything is meant to go through Terraform, a change by anyone else is a shortcut that will be "
+        "overwritten, or somebody who should not be there.",
+        "Ask who made it. Put it into Terraform or undo it.",
+        "An emergency fix, first-time setup, or another tool that is allowed to make changes.",
+        "",
+    ),
 )}
 
 
@@ -289,7 +306,7 @@ class Detection:
     automatically ("" means it may be). Names and counts only."""
 
     rule: DefenseRule
-    subject_kind: str  # "agent" | "mcp_server" | "source" | "account"
+    subject_kind: str  # "agent" | "mcp_server" | "source" | "account" | "finding" (a vendor's alert)
     subject: str
     count: int
     times: tuple[float, ...]
@@ -302,6 +319,8 @@ class Detection:
     pseudonymous: bool = False
     clock_skew: float = 0.0
     sources: tuple[str, ...] = ()  # network addresses, for accounts
+    vendor: str = ""  # who raised a "finding", and the severity it gave
+    vendor_severity: str = ""
 
 
 @dataclass(frozen=True)
@@ -321,6 +340,7 @@ def detect(
     now: Optional[float] = None,
     history_seconds: float = HISTORY_SECONDS,
     clock_skew_seconds: float = 60.0,
+    terraform_accounts: Iterable[str] = (),
 ) -> list[Detection]:
     """Run every rule over one trail, or a mapping of environment label to
     trail, most severe first. A trail is a sink or its entries; one that
@@ -335,7 +355,11 @@ def detect(
     them.
 
     `marshal_ai.logs.LogEvent`s are all judged, whatever `window_seconds` and `now`
-    say, by the account rules."""
+    say, by the account rules, and `marshal_ai.findings.VendorAlert`s are all passed
+    on unless their vendor marks them closed. With `terraform_accounts`, a cloud
+    change to access, exposure or logging by any other account is reported too; an
+    id also covers what is under it ("…:assumed-role/terraform" covers its sessions).
+    The account is what counts: a user agent saying Terraform proves nothing."""
     now = time.time() if now is None else now
     start = now - window_seconds
     named = trails if isinstance(trails, Mapping) else {"": trails}
@@ -353,6 +377,7 @@ def detect(
     sources: dict[tuple[str, str], dict[str, float]] = {}  # (env, source) -> agent -> when it was tainted by it
     active: dict[str, dict[str, list[float]]] = {}  # agent -> env -> call times inside the window
     logged: list[tuple[str, LogEvent]] = []  # (env, event) from exported logs
+    raised: list[tuple[str, VendorAlert]] = []
 
     for env, trail in named.items():
         if isinstance(trail, PseudonymizingAuditSink):
@@ -361,6 +386,9 @@ def detect(
         for entry in entries:
             if isinstance(entry, LogEvent):
                 logged.append((env, entry))
+                continue
+            if isinstance(entry, VendorAlert):
+                raised.append((env, entry))
                 continue
             at, agent = entry.timestamp, entry.principal_id
             if not since <= at <= until:
@@ -525,7 +553,34 @@ def detect(
             add("new_tool_for_agent", agent, [e[0] for e in new], (e[2] for e in new), (e[3] for e in new),
                 (e[1] for e in new), "an unfamiliar tool on its own is not proof of anything")
 
-    return sorted(found + _detect_accounts(logged), key=_order)
+    found += _detect_accounts(logged, terraform_accounts)
+    return sorted(found + _vendor_detections(raised), key=_order)
+
+
+def _latest_alerts(raised: Iterable[tuple[str, VendorAlert]]) -> tuple[list[tuple[set[str], VendorAlert]], int]:
+    """Each alert once, as last updated: (still open, with the trails it came in; how many are closed)."""
+    latest: dict[tuple[str, str], tuple[set[str], VendorAlert]] = {}
+    for env, alert in raised:
+        # An ARN names one finding everywhere, so GuardDuty's own export and Security Hub's copy merge.
+        key = ("" if alert.finding_id.startswith("arn:") else alert.vendor, alert.finding_id)
+        envs, held = latest.get(key, (set(), alert))
+        newest = max(held, alert, key=lambda a: (a.timestamp, a.closed))
+        latest[key] = (envs | {env}, newest)
+    still = [pair for pair in latest.values() if not pair[1].closed]
+    return still, len(latest) - len(still)
+
+
+def _vendor_detections(raised: list[tuple[str, VendorAlert]]) -> list[Detection]:
+    return [
+        Detection(
+            DefenseRule("vendor_alert", alert.severity, 1, alert.title, alert.description, alert.advice, "", ""),
+            "finding", alert.finding_id, 1, (alert.timestamp,), alert.timestamp, alert.timestamp,
+            names=(alert.principal_id,), environments=tuple(sorted(envs - {""})),
+            hold=f"raised by {alert.vendor}; Marshal has not checked it and cannot act on it",
+            vendor=alert.vendor, vendor_severity=alert.vendor_severity,
+        )
+        for envs, alert in _latest_alerts(raised)[0]
+    ]
 
 
 def _burst(events: list, item: Callable, enough: Callable[[Counter], bool]) -> list:
@@ -613,7 +668,7 @@ def _account_detection(rule_id: str, account: str, events: list, count: Optional
     )
 
 
-def _detect_accounts(logged: list[tuple[str, LogEvent]]) -> list[Detection]:
+def _detect_accounts(logged: list[tuple[str, LogEvent]], terraform_accounts: Iterable[str]) -> list[Detection]:
     """The rules for exported logs. Everything is per account; none of it is ever contained."""
     seen: set[tuple[str, str]] = set()
     events = []
@@ -624,6 +679,13 @@ def _detect_accounts(logged: list[tuple[str, LogEvent]]) -> list[Detection]:
                 continue
             seen.add((event.provider, event.event_id))
         events.append((env, event))
+
+    terraform = tuple(account.rstrip("/").casefold() for account in terraform_accounts)
+
+    def by_hand(event: LogEvent) -> bool:
+        account = event.principal_id.casefold()
+        return (bool(terraform) and event.provider in _CLOUDS and event.outcome == "success" and not event.automatic
+                and not any(account == own or account.startswith(own + "/") for own in terraform))
 
     guessed, suspicious = _guessed(events)
     times_of = {account: [at for at, _ in hits] for account, hits in suspicious.items()}
@@ -660,6 +722,8 @@ def _detect_accounts(logged: list[tuple[str, LogEvent]]) -> list[Detection]:
                 rules.append("admin_granted")
         elif action in ("denied", "secret_read", "delete") and not event.automatic:
             rules.append(action)
+        if action in _CHANGES and by_hand(event):
+            rules.append("changed_outside_terraform")
         for rule in rules:
             by_rule.setdefault((rule, account), []).append(pair)
 
@@ -786,6 +850,16 @@ def _where(detection: Detection) -> str:
     return where
 
 
+def _vendor_lines(d: Detection) -> list[str]:
+    return list(filter(None, [
+        f"Resource: {d.names[0]}.",
+        f"Severity it gave: {d.vendor_severity or 'none'}. Last seen {_clock(d.last_seen)}.",
+        _where(d),
+        d.rule.why and f"It says: {d.rule.why}",
+        d.rule.what_to_do and f"It advises: {d.rule.what_to_do}",
+    ]))
+
+
 def defense_alerts(
     detections: Iterable[Detection],
     actions: Iterable[DefenseAction] = (),
@@ -799,6 +873,14 @@ def defense_alerts(
     did = {_key(a.detection): a for a in actions}
     alerts = []
     for d in detections:
+        if d.subject_kind == "finding":
+            if d.rule.severity in ("high", "critical"):  # the rest would bury these
+                alerts.append(Alert(
+                    key=f"defend:finding:vendor_alert:{d.subject}", severity="critical",
+                    title=f"{d.vendor} says: {d.rule.title}", source="defend",
+                    detail=" ".join(["The vendor's alert, not checked by Marshal.", *_vendor_lines(d)]),
+                ))
+            continue
         action = did.get(_key(d))
         if d.subject_kind == "account":
             outcome = f"{d.hold}."
@@ -853,8 +935,9 @@ def render_defense_report(
     if not detections:
         return "Nothing suspicious found.\n"
     did = {_key(a.detection): a for a in actions}
-    lines = [f"{len(detections)} finding(s).", ""]
-    for d in detections:
+    own = [d for d in detections if d.subject_kind != "finding"]
+    lines = [f"{len(own)} finding(s).", ""] if own else []
+    for d in own:
         tag = f"{d.rule.id}, OWASP {d.rule.owasp}" if d.rule.owasp else d.rule.id
         lines += [
             f"[{d.rule.severity.upper()}] {d.subject_kind} {d.subject} {d.rule.title}  ({tag})",
@@ -887,7 +970,7 @@ def render_defense_report(
             lines.append(f"  QUARANTINED agent {action.name}. Release after checking:")
             lines.append(f"    {_release_command(quarantine_path, action.name)}")
         lines.append("")
-    environments = sorted({env for d in detections for env in d.environments})
+    environments = sorted({env for d in own for env in d.environments})
     if environments and any(a.status == "contained" for a in actions):
         lines += [
             f"Quarantine was written to {quarantine_path} only. Agents are stopped where their policies open that",
@@ -896,4 +979,20 @@ def render_defense_report(
             "quarantine the agent in any other store yourself.",
             "",
         ]
+    raised = [d for d in detections if d.subject_kind == "finding"]
+    shown = [d for d in raised if d.rule.severity in ("high", "critical")]
+    if shown:
+        lines += [f"{len(shown)} critical or high alert(s) from your cloud's own security tools. The severity and "
+                  "text are theirs; Marshal has not checked them.", ""]
+        for d in shown:
+            lines += [f"[{d.rule.severity.upper()}] {d.vendor}: {d.rule.title}",
+                      *(f"  {line}" for line in _vendor_lines(d)), ""]
+    elif raised and not own:
+        lines += ["Nothing critical or high.", ""]
+    rest = Counter((d.vendor, d.vendor_severity or "no severity given")
+                   for d in raised if d.rule.severity not in ("high", "critical"))
+    if rest:
+        lines += ["Open alerts below high, counted and not shown:"]
+        lines += [f"  {vendor}: {count} x {severity}" for (vendor, severity), count in sorted(rest.items())]
+        lines += [""]
     return "\n".join(lines)

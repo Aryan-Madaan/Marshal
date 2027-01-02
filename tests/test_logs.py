@@ -535,8 +535,8 @@ def test_cli_one_run_covers_agents_and_logs(tmp_path, capsys):
     alerts = tmp_path / "alerts.db"
     assert run(f"agents={trail}", f"aws={folder}", f"onprem={auth}", "--alerts", alerts) == 1
     out = capsys.readouterr().out
-    assert "Read aws: 1 log record(s) in 1 file(s), 2026-05-01 12:00" in out
-    assert "switched off audit logging" in out and "deploy@web1 signed in" in out
+    assert "Read aws: 1 record(s) in 1 file(s), 2026-05-01 12:00" in out
+    assert "switched off logging" in out and "deploy@web1 signed in" in out
     manager = AlertManager(alerts)
     assert {r.key for r in manager.alerts()} == {
         f"defend:account:logging_off:{SAM}", "defend:account:guessed_password:deploy@web1"}
