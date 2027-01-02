@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marshal product plan: how it evolved and what comes next</title>
+<meta name="description" content="How Marshal grew from access rules for AI agents to watching agents, clouds and servers, what is being built now, and what comes next.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 fill=%22%23343d42%22/><path d=%22M0 8h32M0 14h32%22 stroke=%22%23f6b90a%22 stroke-width=%223%22/><path d=%22M0 20h32M0 26h32%22 stroke=%22%23f6b90a%22 stroke-width=%223%22 stroke-dasharray=%227 5%22/></svg>">
+<link rel="stylesheet" href="marshal.css">
+<style>
+.intro { background: var(--asphalt); color: var(--paint); padding: 60px 0 68px; }
+.intro p { color: var(--paint-2); font-size: 1.2rem; margin-top: 20px; }
+.brief { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 44px; margin-top: 44px; }
+.brief h2 { font-size: 1.35rem; } .brief p { font-size: 1.0625rem; margin-top: 8px; }
+/* The route: one painted taxi line; each stage is a stand it passes. */
+.route { position: relative; margin-top: 44px; padding-left: 74px; }
+.route::before { content: ""; position: absolute; left: 20px; top: 0; bottom: 0; width: 16px; background: var(--taxi); border: solid var(--asphalt); border-width: 0 4px; }
+.route.ahead::before { background: linear-gradient(var(--taxi) 58%, var(--concrete) 0) 0 0 / 100% 34px; }
+.stand { position: relative; padding-bottom: 52px; }
+.stand:last-child { padding-bottom: 20px; }
+.stand::before { content: attr(data-n); position: absolute; left: -74px; top: -6px; width: 56px; height: 44px; display: grid; place-items: center;
+  background: var(--taxi); color: #1b2327; border: 4px solid var(--asphalt); font: 700 1.35rem/1 var(--sign); }
+.ahead .stand::before { background: var(--concrete); color: var(--ink); border-color: var(--taxi); }
+.stand .when { color: var(--ink-2); margin-top: 4px; }
+.stand dl { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 8px 20px; margin: 14px 0 0; }
+.stand dt { font-weight: 600; } .stand dd { margin: 0; max-width: 64ch; color: var(--ink-2); }
+details { margin-top: 14px; } summary { cursor: pointer; font-weight: 600; width: fit-content; }
+details ul { margin: 10px 0 0; padding-left: 1.1em; color: var(--ink-2); } details li { margin-bottom: 5px; }
+.here { background: var(--asphalt); color: var(--paint); }
+.here .page { display: flex; flex-wrap: wrap; gap: 6px 32px; align-items: baseline; padding-top: 22px; padding-bottom: 22px; }
+.here .hold-line { margin: 0; } .here strong { font: 700 1.5rem/1.2 var(--sign); } .here span { color: var(--paint-2); }
+.slab { background: var(--slab); }
+.grid { margin-top: 30px; min-width: 860px; } .grid tbody th { font-weight: 600; width: 27%; }
+.s { font-weight: 600; white-space: nowrap; } .s::before { content: ""; display: inline-block; width: 15px; height: 15px; margin-right: 8px; vertical-align: -2px; border: 3px solid currentColor; }
+.s.built { color: var(--go); } .s.built::before { background: currentColor; }
+.s.now { color: var(--hold); } .s.now::before { background: linear-gradient(90deg, currentColor 50%, transparent 0); }
+.s.plan { color: var(--ink-2); } .s.none { color: var(--ink-2); font-weight: 400; } .s.none::before { display: none; }
+.plain { margin-top: 30px; } .plain tbody th { width: 30%; font-weight: 600; }
+@media (max-width: 800px) { .brief { grid-template-columns: 1fr; } .stand dl { grid-template-columns: 1fr; gap: 2px; } .stand dd { margin-bottom: 10px; } .route { padding-left: 62px; } .stand::before { left: -62px; width: 50px; } .route::before { left: 17px; }
+  .plain tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--joint); } .plain thead { display: none; } .plain th, .plain td { display: block; width: auto !important; border: 0; padding: 3px 0; } }
+</style>
+</head>
+<body>
+<header class="top"><div class="page">
+  <a class="name" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M0 6h32M0 12h32" stroke="#f6b90a" stroke-width="3"/><path d="M0 20h32M0 26h32" stroke="#f6b90a" stroke-width="3" stroke-dasharray="7 5"/></svg>Marshal</a>
+  <a href="#route">So far</a><a href="#ahead">What’s next</a><a href="#coverage">Coverage</a><a href="#success">Success</a>
+  <a href="https://github.com/Aryan-Madaan/Marshal">GitHub</a>
+</div></header>
+<main>
+<section class="intro"><div class="page">
+  <h1>Good security for everyone who runs AI.</h1>
+  <p>Marshal began as access rules for one AI agent. It is becoming a free way for any team to watch its agents, clouds and servers, and to act when something goes wrong.</p>
+  <div class="brief">
+    <div><h2>The problem</h2><p>AI agents read what strangers write and hold real keys. Attackers use AI as well. Most teams have nobody whose job is security.</p></div>
+    <div><h2>Who it is for</h2><p>First, developers putting agents to work. Next, small companies with a few clouds and no security team.</p></div>
+    <div><h2>The promise</h2><p>See what happens, stop what shouldn’t, prove it afterwards. In plain words, on your own machines, for free.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="route"><div class="page">
+  <h2>How Marshal got here</h2>
+  <p>Each stage answered a question the one before it raised.</p>
+  <div class="route">
+    <article class="stand" data-n="1"><h3>Set the rules</h3><p class="when">July to November 2026, v0.3 to v0.12</p>
+      <dl><dt>Question</dt><dd>Who may see this document, use this tool, or spend this money?</dd>
+      <dt>What we built</dt><dd>One guard each for documents, tools and AI models, and one record of every decision.</dd>
+      <dt>What we learned</dt><dd>Nobody switches on strict rules on day one. So every guard can first watch without blocking.</dd></dl>
+      <details><summary>Releases</summary><ul><li>v0.3 to v0.5: three guards, one audit trail, one-line setup for popular AI kits</li><li>v0.6 to v0.7: password and personal-data detection, rules on which country data may go to</li><li>v0.8 to v0.10: limits on loops, failures and calls, plus Google Gemini</li><li>v0.11 to v0.12: watch-only mode, MCP, tamper-evident records, rules in a file</li></ul></details></article>
+    <article class="stand" data-n="2"><h3>Protect agents from being tricked</h3><p class="when">November 2026, v0.13 to v0.15</p>
+      <dl><dt>Question</dt><dd>What if the agent itself has been fooled?</dd>
+      <dt>What we built</dt><dd>Tracking across a whole conversation, approved websites only, a check on changed tools, and human approval that doesn’t block.</dd>
+      <dt>What we learned</dt><dd>A leak is usually three harmless steps in a row. Judging one step at a time misses it.</dd></dl>
+      <details><summary>Releases</summary><ul><li>v0.13: conversation tracking, website allowlist, agents acting for a person</li><li>v0.14: eight vector databases, approval queue, more agent kits</li><li>v0.15: broken-tool handling, Microsoft Agent Framework</li></ul></details></article>
+    <article class="stand" data-n="3"><h3>Run it every day</h3><p class="when">November 2026, v0.16 to v0.18</p>
+      <dl><dt>Question</dt><dd>Something is failing at 2 a.m. What is it, and how do I stop it?</dd>
+      <dt>What we built</dt><dd>Health, alerts, a kill switch, attack tests for your rules, and ways for others to extend Marshal.</dd>
+      <dt>What we learned</dt><dd>Blocking is half the job. People also need to see, decide and recover.</dd></dl>
+      <details><summary>Releases</summary><ul><li>v0.16: health, quarantine, attack tests, cost per task</li><li>v0.17: alerts that reach people, quality checks</li><li>v0.18: reorganised so anyone can add their own rules</li></ul></details></article>
+    <article class="stand" data-n="4"><h3>Hold up in the real world</h3><p class="when">December 2026, v0.19 to v0.25</p>
+      <dl><dt>Question</dt><dd>Does it still hold with many servers, other languages and years of records?</dd>
+      <dt>What we built</dt><dd>Limits shared across machines, checks on what tools send back, a service for any language, and long-term records.</dd>
+      <dt>What we learned</dt><dd>Our own spending limits did nothing for LangChain users. We found it by testing the real thing, and fixed it.</dd></dl>
+      <details><summary>Releases</summary><ul><li>v0.19: shared limits</li><li>v0.20: tool results checked</li><li>v0.21: streaming and LangChain spending counted</li><li>v0.22: try new rules on last week’s traffic</li><li>v0.23: time-limited approvals</li><li>v0.24: service for any language</li><li>v0.25: records kept for years</li></ul></details></article>
+    <article class="stand" data-n="5"><h3>Open it to everyone</h3><p class="when">December 2026, v0.26 to v0.28</p>
+      <dl><dt>Question</dt><dd>Can someone with no security background use this?</dd>
+      <dt>What we built</dt><dd>Three commands: <code>scan</code>, <code>init</code> and <code>defend</code>. Each explains what is wrong, why, and what to do.</dd>
+      <dt>What we learned</dt><dd>“No problems found” is dangerous on its own. Every report now lists what it did not check.</dd></dl>
+      <details><summary>Releases</summary><ul><li>v0.26: plain-language project check</li><li>v0.27: detect an attack and contain the agent</li><li>v0.28: safe rules from a few questions</li></ul></details></article>
+    <article class="stand" data-n="6"><h3>Look beyond agents</h3><p class="when">January 2027, v0.29</p>
+      <dl><dt>Question</dt><dd>An agent is only one way in. What about the rest of the company?</dd>
+      <dt>What we built</dt><dd>Break-in detection from AWS, Azure, Google Cloud, GitHub and Linux logs, in the same report.</dd>
+      <dt>What we learned</dt><dd>A tool that holds keys to every cloud is worth stealing. Marshal reads exported files and holds none.</dd></dl></article>
+  </div>
+</div></section>
+
+<div class="here"><div class="page"><strong>Marshal is here</strong><span>2 January 2027. Everything above is built. Everything below is not finished.</span></div><div class="hold-line" aria-hidden="true"></div><div style="height:22px"></div></div>
+
+<section class="band" id="ahead"><div class="page">
+  <h2>What comes next</h2>
+  <p>In order, without dates. A stage is done when its test is met, not when a day arrives.</p>
+  <div class="route ahead">
+    <article class="stand" data-n="7"><h3>Every cloud, before and after a change</h3><p class="when">Being built, v0.30</p>
+      <dl><dt>For you</dt><dd>See a risky Terraform change before it goes live. Get each cloud’s own security alerts in one report. Oracle and Alibaba join AWS, Azure and Google.</dd>
+      <dt>Done when</dt><dd>Each check catches a planted problem on every cloud it claims to cover, and every gap is named in the report.</dd></dl></article>
+    <article class="stand" data-n="8"><h3>Set up by picking numbers</h3><p class="when">Being built, v0.31</p>
+      <dl><dt>For you</dt><dd>Type <code>marshal-ai</code> and answer a few questions. One settings file holds your choices.</dd>
+      <dt>Done when</dt><dd>Someone with no security background protects an agent without opening a guide.</dd></dl></article>
+    <article class="stand" data-n="9"><h3>Know what is installed, and what is unsafe</h3><p class="when">First part being built, v0.32. Collecting from clouds follows in v0.33</p>
+      <dl><dt>For you</dt><dd>Known security holes and retired Python or Node versions on servers, in containers and in cloud services. Azure apps anyone can open without signing in.</dd>
+      <dt>Done when</dt><dd>It agrees with established scanners on the same list, and turns hundreds of warnings into the few upgrades that matter.</dd></dl></article>
+    <article class="stand" data-n="10"><h3>Connect once, keep watching</h3><p class="when">Planned</p>
+      <dl><dt>For you</dt><dd>Marshal fetches new logs with the sign-in you already have, reading only, and messages you when something is wrong.</dd>
+      <dt>Done when</dt><dd>A planted break-in reaches a person’s phone or chat without anyone running a command.</dd></dl></article>
+    <article class="stand" data-n="11"><h3>Version 1.0: safe to depend on</h3><p class="when">Planned</p>
+      <dl><dt>For you</dt><dd>A stable release you can install by name, tested on real logs from every cloud.</dd>
+      <dt>Done when</dt><dd>Independent experts have audited it and their serious findings are fixed.</dd></dl></article>
+  </div>
+</div></section>
+
+<section class="band slab" id="coverage"><div class="page">
+  <h2>Coverage by cloud</h2>
+  <p>The aim is the same protection everywhere, including servers you own.</p>
+  <div class="scroll"><table class="grid" id="grid"><thead><tr><th>What Marshal checks</th><th>AWS</th><th>Azure</th><th>Google</th><th>Oracle</th><th>Alibaba</th><th>Your servers</th></tr></thead><tbody></tbody></table></div>
+  <p style="margin-top:22px">If a cloud’s documentation doesn’t support a check, we leave it out and say so.</p>
+</div></section>
+
+<section class="band" id="success"><div class="page">
+  <h2>How we will know it works</h2>
+  <p>Marshal doesn’t track its users, so these come from tests, interviews and public numbers. The goals are proposals. None has been measured yet.</p>
+  <table class="plain"><thead><tr><th>Measure</th><th>Goal</th><th>How we check</th></tr></thead><tbody>
+    <tr><th>Time to a first useful finding</th><td>Under a minute after installing</td><td>Time five people who have never seen it</td></tr>
+    <tr><th>Time to a protected agent</th><td>Under ten minutes, no guide opened</td><td>Same five people, one sample agent</td></tr>
+    <tr><th>False alarms</th><td>Fewer than one in ten findings</td><td>Run on real logs from volunteer teams</td></tr>
+    <tr><th>Teams relying on it</th><td>Ten that we have spoken to</td><td>Interviews and public projects</td></tr>
+  </tbody></table>
+</div></section>
+
+<section class="band slab"><div class="page">
+  <h2>What could go wrong</h2>
+  <table class="plain"><thead><tr><th>Risk</th><th>What we do about it</th></tr></thead><tbody>
+    <tr><th>It tries to do everything</th><td>Every new check must fit the same three commands and the same report. If it needs its own, we don’t add it.</td></tr>
+    <tr><th>It isn’t yet proven on real company logs</th><td>The log formats come from documentation. Before 1.0 we need real exports from each cloud. This is the biggest gap today.</td></tr>
+    <tr><th>People trust it too much</th><td>Every report says what was not checked. We don’t claim to stop every attacker.</td></tr>
+    <tr><th>Marshal becomes the target</th><td>It stores no cloud passwords, needs no other packages to run, and never changes a cloud account.</td></tr>
+  </tbody></table>
+</div></section>
+
+<section class="band"><div class="page">
+  <h2>Choices we are keeping</h2>
+  <div class="scroll"><table class="plain"><tbody>
+    <tr><th>Free and open source</th><td>Security that only large companies can buy leaves everyone else as the easy target.</td></tr>
+    <tr><th>Rules, not another AI, make the decision</th><td>An AI judge can be talked round by the same trick that fooled the agent.</td></tr>
+    <tr><th>A person stays in charge</th><td>Stopping an agent is off until you turn it on, and only a person can release it.</td></tr>
+    <tr><th>Your data stays with you</th><td>No account, no tracking, no copy sent to us.</td></tr>
+  </tbody></table></div>
+  <p style="margin-top:30px">Something missing? <a href="https://github.com/Aryan-Madaan/Marshal/issues">Tell us what you need</a>.</p>
+</div></section>
+</main>
+<footer class="foot"><div class="page"><p>Free under the MIT license. Made by <a href="https://aryanmadaan.vercel.app">Aryan Madaan</a>.</p>
+<nav><a href="./">Home</a><a href="https://github.com/Aryan-Madaan/Marshal">GitHub</a></nav></div></footer>
+<script>
+(function () {
+  // b built, n being built, p planned, - does not apply. Update this table when a release ships.
+  var rows = [["AI agents running there", "bbbbbb"], ["Break-ins, from activity and sign-in logs", "bbbnnb"], ["Exposed services in Docker, Kubernetes and Terraform files", "bbbbbb"],
+    ["Risky Terraform changes before they go live", "nnnnn-"], ["The cloud’s own security alerts", "nnnnn-"], ["Unsafe software, checked on the machine", "nnnnnn"],
+    ["Unsafe software, collected for you", "ppppp-"], ["Apps open without a sign-in", "-p----"]];
+  var words = { b: ["built", "Built"], n: ["now", "Being built"], p: ["plan", "Planned"], "-": ["none", "Not applicable"] };
+  var body = document.querySelector("#grid tbody");
+  rows.forEach(function (r) {
+    var tr = body.insertRow(), th = document.createElement("th"); th.scope = "row"; th.textContent = r[0]; tr.append(th);
+    r[1].split("").forEach(function (c) { var s = document.createElement("span"); s.className = "s " + words[c][0]; s.textContent = words[c][1]; tr.insertCell().append(s); });
+  });
+})();
+</script>
+</body>
+</html>
