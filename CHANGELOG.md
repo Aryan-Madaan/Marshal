@@ -28,8 +28,10 @@ Marshal is in alpha: the API can change between versions.
   and what each says. `load_project` takes `attributes`, and `run_tool` takes
   `on_behalf_of` and `context`; a project with an `ai_act:` section runs its
   start checks.
-  Clients for TypeScript and Go (`clients/`), with no dependencies. They ask
+  Clients for TypeScript, Go, Rust, C and C++ (`clients/`). They ask
   `marshal-ai serve` and never run a tool without a clear yes.
+  `marshal-ai gateway mcp` and `gateway models` put your rules in front of an
+  agent's tools and model calls with a settings change and no code.
 - **v0.32** `marshal-ai machine` checks installed software, lock files and
   container parts lists for known holes and retired versions. Data-protection
   rules for EU GDPR and India's DPDP Act. An `ai_act:` section

@@ -204,3 +204,37 @@ jobs:
         env:
           MARSHAL_PYTHON: ${{ github.workspace }}/.venv/bin/python
           GOTOOLCHAIN: local
+
+  native-clients:
+    name: clients (Rust, C and C++)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Install
+        run: |
+          uv sync --locked --extra dev --python 3.13
+          echo "MARSHAL_PYTHON=$PWD/.venv/bin/python" >> "$GITHUB_ENV"
+          sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
+          rustup toolchain install stable --profile minimal -c clippy -c rustfmt
+      - name: Rust
+        working-directory: clients/rust
+        run: |
+          cargo +stable fmt --check
+          cargo +stable clippy --locked --all-targets -- -D warnings
+          cargo +stable test --locked
+      - name: C and C++, with the address and undefined-behaviour checkers
+        run: |
+          CC=clang CXX=clang++ cmake -S clients/c -B out -DMARSHAL_SANITIZE=ON
+          cmake --build out -j3
+          ctest --test-dir out --output-on-failure
+      - name: Fuzz the JSON reader
+        run: |
+          CC=clang CXX=clang++ cmake -S clients/c -B fuzz -DMARSHAL_SANITIZE=ON -DMARSHAL_LIBFUZZER=ON
+          cmake --build fuzz --target fuzz_json
+          ./fuzz/fuzz_json -max_total_time=60

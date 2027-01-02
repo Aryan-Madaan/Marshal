@@ -107,6 +107,7 @@ from marshal_ai.data_protection import (
 )
 from marshal_ai.project import Project, StartEntry, load_project
 from marshal_ai.quarantine import Quarantine, QuarantineEntry, QuarantineModelPolicy, QuarantineToolPolicy
+from marshal_ai.gateway._common import GatewayEntry
 from marshal_ai.health import (
     HealthReport,
     HealthThresholds,
@@ -318,6 +319,7 @@ __all__ = [
     "QuarantineEntry",
     "QuarantineModelPolicy",
     "QuarantineToolPolicy",
+    "GatewayEntry",
     "HealthReport",
     "HealthThresholds",
     "HeartbeatEntry",

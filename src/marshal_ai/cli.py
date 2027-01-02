@@ -96,6 +96,8 @@ def _summarize(entry: AuditableEvent) -> str:
         return f'[{data["surface"]}] {data["location"]}: {data["hosts"]} -> {data["action"]}'
     if kind == "flow_label":
         return f'{data["source"]} added {data["labels_added"]} (now {data["labels_now"]})'
+    if kind == "gateway":
+        return f'{data["gateway"]}: {data["action"]} {data["what"]} — {data["reason"]}'
     if kind == "mcp_tool_definition":
         return f'{data["server_id"]}/{data["tool_name"]}: {data["status"]} -> {data["action"]}'
     if kind == "incident":
@@ -791,6 +793,18 @@ def cmd_serve_token(args: argparse.Namespace) -> None:
     print(f"token_sha256 (put in the service config): {digest}")
 
 
+def cmd_gateway_mcp(args: argparse.Namespace) -> None:
+    from marshal_ai.gateway._run import run_mcp
+
+    raise SystemExit(run_mcp(args))
+
+
+def cmd_gateway_models(args: argparse.Namespace) -> None:
+    from marshal_ai.gateway._run import run_models
+
+    raise SystemExit(run_models(args))
+
+
 def cmd_scan(args: argparse.Namespace) -> None:
     from marshal_ai.scan import render_scan_markdown, scan_project
 
@@ -1074,6 +1088,38 @@ def build_parser() -> argparse.ArgumentParser:
 
     t_parser = subparsers.add_parser("serve-token", help="Mint a client token for `serve`")
     t_parser.set_defaults(func=cmd_serve_token)
+
+    gw_parser = subparsers.add_parser("gateway", help="Put Marshal in front of an agent without changing its code")
+    gateways = gw_parser.add_subparsers(dest="front", required=True)
+    gw_mcp = gateways.add_parser("mcp", help="In front of an MCP server: put this before its command")
+    gw_models = gateways.add_parser("models", help="In front of model APIs: point the SDK's base URL here")
+    for sub in (gw_mcp, gw_models):
+        where = sub.add_mutually_exclusive_group()
+        where.add_argument("--project", metavar="DIR", help="Folder holding marshal.yaml (default: here)")
+        where.add_argument("--settings", metavar="FILE", help="The settings file itself")
+        sub.add_argument("--agent", default="agent", help="The agent's name (default: agent)")
+        sub.add_argument("--session", default="gateway", help="Limits count per <agent>/<session> (default: gateway)")
+        sub.add_argument("--attribute", action="append", default=[], metavar="KEY:VALUE",
+                         help="Something true of the agent, such as team:payments, for rules that depend on it")
+        sub.add_argument("--jurisdiction", help="Whose law covers its calls, such as EU")
+        sub.add_argument("--approvals", help="Approval queue (default: marshal-approvals.db in the project)")
+    gw_mcp.add_argument("--name", required=True, help="A name for this server, used in the record and the pins")
+    gw_mcp.add_argument("--pins", help="Tool definitions seen (default: marshal-pins-<name>.json in the project)")
+    gw_mcp.add_argument("--max-message-mb", type=float, default=16.0, help="Largest message either way (default 16)")
+    gw_mcp.add_argument("server", nargs=argparse.REMAINDER, metavar="-- COMMAND ...", help="The MCP server to run")
+    gw_mcp.set_defaults(func=cmd_gateway_mcp)
+    gw_models.add_argument("--host", default="127.0.0.1")
+    gw_models.add_argument("--port", type=int, default=8788)
+    gw_models.add_argument("--allow-remote", action="store_true", help="Allow a non-loopback --host (plain HTTP)")
+    for provider in ("openai", "anthropic", "gemini"):
+        gw_models.add_argument(f"--{provider}-upstream", metavar="URL", help="Use this address for the provider")
+    gw_models.add_argument("--max-retention-days", type=int, help="What retention rules read")
+    gw_models.add_argument("--allow-hosted-tool", action="append", default=[], metavar="KIND",
+                           help="Let the provider run this kind of tool itself (repeatable)")
+    gw_models.add_argument("--allow-field", action="append", default=[], metavar="NAME",
+                           help="Forward a request field this version does not know (repeatable)")
+    gw_models.add_argument("--no-prompt-scan", action="store_true", help="Do not look for secrets in prompts")
+    gw_models.set_defaults(func=cmd_gateway_models)
 
     sc_parser = subparsers.add_parser("scan", help="Check an AI-agent project for security problems, in plain language")
     sc_parser.add_argument("path", nargs="?", default=".", help="Project folder or file (default: here)")

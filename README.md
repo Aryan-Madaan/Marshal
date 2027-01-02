@@ -82,8 +82,15 @@ send.call(Principal("chat-1"), {"to": "ann@shop.example", "body": "..."}, risk_t
 
 Already using a framework? There are native hooks for LangChain, the Claude
 Agent SDK, OpenAI Agents SDK, Google ADK, Pydantic AI, CrewAI, Microsoft
-Agent Framework, LiteLLM, MCP and A2A, and an HTTP service for agents in any
-other language. → [Guide](docs/frameworks.md)
+Agent Framework, LiteLLM, MCP and A2A. → [Guide](docs/frameworks.md)
+
+Not using Python? There are [clients](clients/) for TypeScript, Go, Rust, C
+and C++, and a plain HTTP service for everything else.
+
+**Any language, no code changes.** `marshal-ai gateway mcp -- <your MCP server>`
+puts your rules in front of an agent's tools; `marshal-ai gateway models` does
+the same for OpenAI, Anthropic and Gemini calls. An agent that can reach those
+services another way can bypass it. → [Guide](docs/gateway.md)
 
 Not ready to block anything? `mode="shadow"` on any guard records what it
 would have done and changes nothing.
@@ -102,7 +109,8 @@ would have done and changes nothing.
 | A hijacked agent keeps trying | Detects the pattern and, if you turn it on, stops the agent | [Detect](docs/detect-and-contain.md) |
 | Someone breaks into a cloud account or server | Reads the logs and alerts you export from AWS, Azure, Google, Oracle and Alibaba Cloud, GitHub and Linux, and tells you what to do first | [Detect](docs/detect-and-contain.md) |
 | A Terraform change opens a hole in your cloud | Explains the risky parts of the plan before you apply it | [Terraform](docs/terraform.md) |
-| Your privacy policy exists only on paper | Checks purpose, consent, children's data and country when an agent acts, with starting points for EU GDPR and India's DPDP Act. Not legal advice | [Privacy laws](docs/privacy-laws.md) |
+| Your privacy and AI rules exist only on paper | Checks purpose, consent, children's data, country and your declared AI use when an agent acts, with starting points for EU GDPR, India's DPDP Act and the EU AI Act. Not legal advice | [Privacy laws and the EU AI Act](docs/privacy-laws.md) |
+| Company, team and country rules contradict each other | Applies every rule that covers the call; the strictest answer wins, and an exception has a name and an end date | [Layers](docs/layers.md) |
 | Software with known holes, or a retired Python or Node | Checks a computer, lock files or a container's parts list | [Installed software](docs/machine.md) |
 | An agent has to be stopped right now | `marshal-ai stop`, recorded with who and why | [Operations](docs/operations.md#stop-everything) |
 | Someone edits the log afterwards | Hash-chained trail, with anchors you keep elsewhere | [Audit](docs/audit-and-compliance.md) |
