@@ -646,8 +646,8 @@
     <p class="eyebrow">Governance for AI systems · enforced in code</p>
     <h1 class="headline">The model call<br>is the transfer.</h1>
     <p class="lede">
-      An agent calling a foreign-hosted model is a cross-border transfer of
-      whatever data is in that prompt. <strong>GDPR, the UK GDPR, Thailand's
+      An agent calling a foreign-hosted model can be a cross-border transfer of
+      any personal data in that prompt. <strong>GDPR, the UK GDPR, Thailand's
       PDPA, Singapore's PDPA, and India's DPDP Act each apply a genuinely
       different legal test to that same act</strong> — and most model-routing
       code has no idea any of them exist. Marshal checks each call made through it, using the jurisdiction you declare.
@@ -696,7 +696,7 @@
         <div class="jcode">EU</div>
         <div>
           <div class="jtest">Prohibition, with enumerated exceptions</div>
-          <div class="jnote">GDPR Chapter V bans a transfer by default unless an adequacy decision, a Standard Contractual Clause, or a Binding Corporate Rule applies. No exception, no transfer.</div>
+          <div class="jnote">GDPR Chapter V allows a transfer only with an adequacy decision (Art. 45), safeguards such as standard contractual clauses or binding corporate rules (Art. 46), or a narrow exception (Art. 49).</div>
         </div>
       </div>
       <div class="jrow">
@@ -724,7 +724,7 @@
         <div class="jcode">IN</div>
         <div>
           <div class="jtest">Permission, with a blacklist underneath</div>
-          <div class="jnote">India's DPDP Act permits transfer everywhere except a notified restricted list — currently empty — but sectoral rules (RBI, SEBI, IRDAI) still bind underneath it.</div>
+          <div class="jnote">From 13 May 2027, India's DPDP Act allows transfers except to countries the government restricts (none found on 2 January 2027). Stricter sector rules (RBI, SEBI, IRDAI) still apply.</div>
         </div>
       </div>
     </div>
@@ -744,8 +744,8 @@
 policy = ResidencyPolicy(
     AllowlistModelPolicy(routes),
     allowed_by_jurisdiction={
-        <span class="s">"EU"</span>: {<span class="s">"eu-deployment"</span>: <span class="s">"adequacy_decision"</span>},
-        <span class="s">"IN"</span>: {<span class="s">"in-deployment"</span>: <span class="s">"dpdp_section_16"</span>},
+        <span class="s">"EU"</span>: {<span class="s">"eu-deployment"</span>: <span class="s">"hosted_in_eea"</span>},
+        <span class="s">"IN"</span>: {<span class="s">"in-deployment"</span>: <span class="s">"hosted_in_india"</span>},
     },
 )
 policy = RetentionPolicy(policy, deployment_retention_days={<span class="s">"eu-deployment"</span>: 0})
@@ -754,7 +754,7 @@ guard = ModelGuard(policy=policy)
 model = guard.resolve(alice, <span class="s">"default-chat-model"</span>, context={<span class="s">"jurisdiction"</span>: <span class="s">"EU"</span>})
 <span class="c"># -&gt; "eu-deployment", audited as:</span>
 <span class="c"># "resolved 'default-chat-model' -&gt; 'eu-deployment' for jurisdiction</span>
-<span class="c">#  'EU' via 'adequacy_decision'"</span>
+<span class="c">#  'EU' via 'hosted_in_eea'"</span>
 
 guard.resolve(alice, <span class="s">"default-chat-model"</span>, context={<span class="s">"jurisdiction"</span>: <span class="s">"TH"</span>})
 <span class="c"># -&gt; raises ModelCallDenied. Fails closed — no silent fall-through.</span></pre>
@@ -833,12 +833,12 @@ guard.resolve(alice, <span class="s">"default-chat-model"</span>, context={<span
     EU: {
       allow: true,
       model: "eu-deployment",
-      reason: "for jurisdiction 'EU' via 'adequacy_decision'"
+      reason: "for jurisdiction 'EU' via 'hosted_in_eea'"
     },
     IN: {
       allow: true,
       model: "in-deployment",
-      reason: "for jurisdiction 'IN' via 'dpdp_section_16'"
+      reason: "for jurisdiction 'IN' via 'hosted_in_india'"
     },
     TH: {
       allow: false,
