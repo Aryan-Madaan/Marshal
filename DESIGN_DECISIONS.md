@@ -1397,3 +1397,16 @@ decision being struck down or a country being restricted is a config change.
 **Not built:** deleting data (Marshal doesn't hold it), notices, rights
 requests, breach notifications, Article 49 derogations. See
 `docs/privacy-laws.md`.
+
+## EU AI Act: the organisation classifies, Marshal holds it to that
+
+Deciding whether a system is banned or high-risk is legal work that no code can
+do from a tool call. So `ai_act` takes the classification as declared, with the
+name of who made it, and enforces what follows. Uses are tied to agent ids in
+the file, not to a context the application sets per call, so a forgotten or
+injected declaration cannot move an agent to a lighter class. The Act's
+exceptions to Article 5 and 14(5) are not modelled: refusing, or asking two
+people, is the safe side. A high-risk use is refused until `start()` has seen a
+durable sink, a stop switch and a person-answered approval handler, because a
+policy cannot see how its guard was built. The dates are not enforced in code:
+applying a check early is harmless, and dates have already moved once.

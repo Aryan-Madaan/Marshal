@@ -1,7 +1,7 @@
 # EU GDPR checks for an AI agent. A starting point to edit, not a finished
 # policy and not legal advice: the purposes, bases, vendors and countries below
 # are made up, and your controller has to decide the real ones.
-# docs/privacy-laws.md says which duties this helps with and which it cannot.
+# docs/gdpr.md says which duties this helps with and which it cannot.
 #
 #   marshal-ai redteam examples/gdpr.yaml --send-external send_email \
 #     --read-untrusted fetch_url --read-private query_crm --destructive delete_account

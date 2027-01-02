@@ -23,7 +23,7 @@ Schema
 ------
 An optional top-level `data_protection` section holds GDPR or DPDP rules
 for `{type: data_protection}` wrappers (`marshal_ai.data_protection`,
-examples/gdpr.yaml, examples/dpdp.yaml).
+examples/gdpr.yaml, examples/dpdp.yaml). `ai_act` is the same for the EU AI Act.
 
 Top-level keys select which governance surface(s) this file configures —
 any subset of `retrieval_policy` / `tool_policy` / `model_policy` may be
@@ -104,6 +104,10 @@ tool_policy (`marshal_ai.tools`):
   - `data_protection` (wrapper, on all three surfaces) ->
     `PrivacyRetrievalPolicy` / `PrivacyToolPolicy` / `PrivacyModelPolicy`: no
     params; the rules come from the top-level `data_protection` section.
+  - `ai_act` (wrapper, on tool and model) -> `AIActToolPolicy` /
+    `AIActModelPolicy`: no params; the uses come from the top-level `ai_act`
+    section (`marshal_ai.ai_act`, examples/eu_ai_act.yaml). Every tool or
+    model policy in such a file needs the wrapper.
   - `jurisdictional_risk_tier` (wrapper) -> `JurisdictionalRiskTierPolicy`:
     `overrides_by_jurisdiction` (dict[str, dict[str, str]]).
   - `sensitive_data` (wrapper) -> `SensitiveDataToolPolicy`:
@@ -201,9 +205,14 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from marshal_ai.audit import AuditSink
+from marshal_ai.ai_act import (
+    AIActModelPolicy,
+    AIActRules,
+    AIActToolPolicy,
+    ai_act_rules_from_mapping,
+)
 from marshal_ai.data_protection import (
     ConsentSource,
-    DataProtectionRules,
     PrivacyModelPolicy,
     PrivacyRetrievalPolicy,
     PrivacyToolPolicy,
@@ -286,6 +295,9 @@ class LoadedPolicies:
     # `lethal_trifecta` wrappers (None if neither is used). Call
     # `flow_tracker.reset(principal)` when a session ends.
     flow_tracker: Optional["FlowTracker"] = None
+    # The rules from the file's `ai_act:` section. Call `.start(...)` on them
+    # before a high-risk agent runs.
+    ai_act: Optional[AIActRules] = None
 
 
 @dataclass(frozen=True)
@@ -449,23 +461,39 @@ _LOAD_TRACKER: contextvars.ContextVar[Optional[list[FlowTracker]]] = contextvars
 _LOAD_SINK: contextvars.ContextVar[Optional[AuditSink]] = contextvars.ContextVar("marshal_load_sink", default=None)
 
 
-# The rules built from the file's `data_protection:` section, and which
-# surfaces used them.
-_LOAD_RULES: contextvars.ContextVar[Optional[tuple[DataProtectionRules, set[str]]]] = contextvars.ContextVar(
+# The rule sets built from the file's own sections (`data_protection:`,
+# `ai_act:`), each with the surfaces that used it.
+_LOAD_RULES: contextvars.ContextVar[Optional[dict[str, tuple[Any, set[str]]]]] = contextvars.ContextVar(
     "marshal_load_rules", default=None
 )
 
+_RULE_SECTIONS: dict[str, Callable[[Any, Optional[ConsentSource]], Any]] = {
+    "data_protection": rules_from_mapping,
+    "ai_act": lambda section, consent: ai_act_rules_from_mapping(section),
+}
 
-def _data_protection_builder(surface: str, wrapper: Callable[..., Any]) -> Callable[..., Any]:
+
+def _section_builder(section: str, surface: str, wrapper: Callable[..., Any]) -> Callable[..., Any]:
     def build(params: dict[str, Any], base: Any) -> Any:
         _reject_unknown(params)
-        loaded = _LOAD_RULES.get()
+        loaded = (_LOAD_RULES.get() or {}).get(section)
         if loaded is None:
-            raise PolicyConfigError("needs a top-level 'data_protection' section")
+            raise PolicyConfigError(f"needs a top-level '{section}' section")
         loaded[1].add(surface)
         return wrapper(base, loaded[0])
 
     return build
+
+
+def _check_sections_used(sections: dict[str, tuple[Any, set[str]]], built: set[str]) -> None:
+    """A section nothing enforces would look like protection and give none."""
+    for name, (_, used) in sections.items():
+        if not used:
+            raise PolicyConfigError(f"{name}: no policy has a {{type: {name}}} wrapper")
+    if "ai_act" in sections:  # a ban must not be avoidable through the other surface
+        missing = sorted((built & {"tool", "model"}) - sections["ai_act"][1])
+        if missing:
+            raise PolicyConfigError(f"ai_act: the {', '.join(missing)} policy has no {{type: ai_act}} wrapper")
 
 
 def _shared_tracker() -> FlowTracker:
@@ -768,7 +796,9 @@ register_builder("model", "runaway", "wrapper", _build_model_runaway_policy)
 for _surface, _wrapper in (
     ("retrieval", PrivacyRetrievalPolicy), ("tool", PrivacyToolPolicy), ("model", PrivacyModelPolicy),
 ):
-    register_builder(_surface, "data_protection", "wrapper", _data_protection_builder(_surface, _wrapper))
+    register_builder(_surface, "data_protection", "wrapper", _section_builder("data_protection", _surface, _wrapper))
+for _surface, _wrapper in (("tool", AIActToolPolicy), ("model", AIActModelPolicy)):
+    register_builder(_surface, "ai_act", "wrapper", _section_builder("ai_act", _surface, _wrapper))
 
 
 def _build_step(
@@ -968,12 +998,13 @@ def load_policies(
     if type(version) is not int or version != 1:
         raise PolicyConfigError(f"unsupported config 'version' {version!r} — only version 1 is supported")
 
-    rules = None
-    if "data_protection" in data:
-        try:
-            rules = (rules_from_mapping(data.pop("data_protection"), consent), set())
-        except (TypeError, ValueError) as exc:
-            raise PolicyConfigError(f"data_protection: {exc}") from exc
+    sections: dict[str, tuple[Any, set[str]]] = {}
+    for name, parse in _RULE_SECTIONS.items():
+        if name in data:
+            try:
+                sections[name] = (parse(data.pop(name), consent), set())
+            except (TypeError, ValueError) as exc:
+                raise PolicyConfigError(f"{name}: {exc}") from exc
 
     unknown_top = set(data) - set(_SURFACE_KEYS)
     if unknown_top:
@@ -984,7 +1015,7 @@ def load_policies(
     token = _LOAD_TRACKER.set(tracker_holder)
     state_token = _LOAD_STATE.set((state, set(), clock))
     sink_token = _LOAD_SINK.set(audit_sink)
-    rules_token = _LOAD_RULES.set(rules)
+    rules_token = _LOAD_RULES.set(sections)
     try:
         for config_key, surface in _SURFACE_KEYS.items():
             if config_key in data:
@@ -995,9 +1026,7 @@ def load_policies(
         _LOAD_SINK.reset(sink_token)
         _LOAD_RULES.reset(rules_token)
 
-    # A section nothing enforces would look like protection and give none.
-    if rules is not None and not rules[1]:
-        raise PolicyConfigError("data_protection: no policy has a {type: data_protection} wrapper")
+    _check_sections_used(sections, set(built))
 
     canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
     return LoadedPolicies(
@@ -1006,4 +1035,5 @@ def load_policies(
         model_policy=built.get("model"),
         version=hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16],
         flow_tracker=tracker_holder[0] if tracker_holder else None,
+        ai_act=sections["ai_act"][0] if "ai_act" in sections else None,
     )

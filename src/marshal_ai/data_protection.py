@@ -27,6 +27,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Iterable, Iterator, Mapping, Optional
 
+from marshal_ai._rules import _Refusal, _Verdict, _known_keys, _names, _tighten
 from marshal_ai.models.base import ModelCallRequest, ModelDecision, ModelPolicy, ModelPolicyWrapper
 from marshal_ai.models.policies import _first_compliant
 from marshal_ai.policy import Policy, PolicyDecision, PolicyWrapper, Principal
@@ -142,15 +143,6 @@ class ConsentSource(ABC):
         return False
 
 
-def _names(value: Any, field_name: str) -> tuple[str, ...]:
-    # A lone string would otherwise become one "name" per character.
-    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple, set, frozenset)):
-        raise ValueError(f"{field_name} must be a list")
-    if not all(isinstance(v, str) and v for v in value):
-        raise ValueError(f"{field_name} must hold non-empty strings")
-    return tuple(value)
-
-
 @dataclass(frozen=True)
 class Processing:
     """What the application states about the personal data an action touches.
@@ -195,10 +187,6 @@ def processing(declaration: Processing) -> Iterator[Processing]:
 
 def current_processing() -> Optional[Processing]:
     return _PROCESSING.get()
-
-
-class _Refusal(Exception):
-    pass
 
 
 def _declared(context: Mapping[str, Any]) -> Optional[Processing]:
@@ -276,12 +264,7 @@ def _countries(value: Any, where: str) -> frozenset[str]:
 
 
 def _entry(cls: type, raw: Any, where: str) -> Any:
-    if not isinstance(raw, Mapping):
-        raise ValueError(f"{where} must be a mapping")
-    unknown = sorted(str(k) for k in set(raw) - set(cls.__dataclass_fields__))
-    if unknown:
-        raise ValueError(f"{where}: unknown key(s) {unknown}")
-    values = dict(raw)
+    values = _known_keys(raw, frozenset(cls.__dataclass_fields__), where)
     if "categories" in values:
         values["categories"] = frozenset(_names(values["categories"], f"{where}.categories"))
     try:
@@ -292,12 +275,6 @@ def _entry(cls: type, raw: Any, where: str) -> Any:
         if key != "categories" and value is not None and (not isinstance(value, str) or not value.strip()):
             raise ValueError(f"{where}.{key} must be a non-empty string")
     return entry
-
-
-@dataclass(frozen=True)
-class _Verdict:
-    outcome: str  # "allow" | "deny" | "require_approval"
-    reason: str
 
 
 class DataProtectionRules:
@@ -514,9 +491,6 @@ class DataProtectionRules:
         return no(f"no GDPR Chapter V mechanism for a transfer to {country}")
 
 
-_SEVERITY = {"allow": 0, "require_approval": 1, "deny": 2}
-
-
 class PrivacyToolPolicy(ToolPolicyWrapper):
     """Checks a tool call against `rules`, on top of another policy. The
     tool's name must be among the rules' `recipients`. Arguments of a call
@@ -531,10 +505,7 @@ class PrivacyToolPolicy(ToolPolicyWrapper):
         decision = self._base.evaluate(request)
         if decision.outcome == "deny":
             return decision
-        mine = self._check(request)
-        if _SEVERITY[mine.outcome] > _SEVERITY.get(decision.outcome, 2):
-            return ToolDecision(mine.outcome, mine.reason)
-        return ToolDecision(decision.outcome, f"{decision.reason}; {mine.reason}")
+        return _tighten(decision, self._check(request))
 
     def _check(self, request: ToolCallRequest) -> _Verdict:
         law = self._rules.law

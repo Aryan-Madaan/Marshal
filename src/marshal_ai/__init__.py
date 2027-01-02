@@ -82,6 +82,18 @@ from marshal_ai.flow import (
 from marshal_ai.egress import EgressAllowlist, EgressEntry, EgressPolicy
 from marshal_ai.runs import AgentRun, RunEntry, agent_run, current_run_id, run_summary, run_timeline
 from marshal_ai.privacy import PseudonymizingAuditSink
+from marshal_ai.ai_act import (
+    AIActError,
+    AIActModelPolicy,
+    AIActRules,
+    AIActToolPolicy,
+    AIUse,
+    Overseer,
+    TwoPersonApprovalHandler,
+    ai_notices,
+    ai_use_report,
+    render_ai_use_report_markdown,
+)
 from marshal_ai.data_protection import (
     ConsentSource,
     DataProtectionRules,
@@ -254,6 +266,16 @@ __all__ = [
     "ResidencyPolicy",
     "ConsentSource",
     "DataProtectionRules",
+    "AIActError",
+    "AIActModelPolicy",
+    "AIActRules",
+    "AIActToolPolicy",
+    "AIUse",
+    "Overseer",
+    "TwoPersonApprovalHandler",
+    "ai_notices",
+    "ai_use_report",
+    "render_ai_use_report_markdown",
     "PrivacyModelPolicy",
     "PrivacyRetrievalPolicy",
     "PrivacyToolPolicy",

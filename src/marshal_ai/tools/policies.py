@@ -63,13 +63,10 @@ class JurisdictionalRiskTierPolicy(ToolPolicyWrapper):
     the request's jurisdiction requires *more* oversight than the base
     policy already gives it — answers a different question from
     `ResidencyPolicy`/`RetentionPolicy` (`marshal_ai.models`): not "where
-    can this data go" or "how long can it be kept," but "does this
-    specific *action* require mandatory human oversight before it
-    happens, given a risk classification that can itself vary by
-    jurisdiction" — the EU AI Act's Annex III high-risk categories
-    (employment, creditworthiness, and others) being the sharpest
-    example: the same tool call can be Annex-III high-risk specifically
-    in the EU and carry no equivalent classification elsewhere.
+    can this data go" or "how long can it be kept," but "does this action
+    need a person first," given rules that vary by jurisdiction. The EU AI
+    Act's Annex III classifies systems, not single calls, and does not ask
+    for per-action approval: see `marshal_ai.ai_act` for that law.
 
     Reads jurisdiction from `request.context["jurisdiction"]` — same
     context-not-principal-attribute reasoning as `ResidencyPolicy`: which

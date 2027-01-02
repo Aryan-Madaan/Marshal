@@ -1,0 +1,87 @@
+# EU AI Act: declare each AI use, then let Marshal hold the agent to it.
+# docs/eu-ai-act.md says which duties this helps with and from when.
+#
+# Marshal does not classify anything. `risk`, `annex_iii`, `article_6_3` and
+# `practice` are your decisions; have someone who can read the law make them
+# and name them in `classified_by`. Nothing here makes a system conform.
+#
+#   loaded = load_policies("eu_ai_act.yaml", audit_sink=sink)
+#   loaded.ai_act.start("cv-screener", audit_sink=sink, stop=quarantine,
+#                       approvals=QueuedApprovalHandler(queue))   # high-risk only
+#
+# To add GDPR too, copy the `data_protection` section of gdpr.yaml into this
+# file and add {type: data_protection} next to {type: ai_act}.
+version: 1
+
+ai_act:
+  uses:
+    - name: customer_support
+      # Principal ids. "support-bot/conversation-7" counts as support-bot.
+      # redteam-agent is here so `marshal-ai redteam` tests the policies below
+      # and does not pass just because the agent is undeclared.
+      agents: [support-bot, redteam-agent]
+      purpose: "answer customers' questions"
+      role: provider          # provider | deployer
+      risk: not_high          # high | not_high | prohibited
+      classified_by: "Legal team, 2027-01-02"
+      notices:                # a call is refused until the app states these
+        send_reply: [ai_interaction]
+        publish_article: [content_marked]
+
+    - name: cv_screening
+      agents: [cv-screener]
+      purpose: "rank job applications for a recruiter"
+      role: deployer
+      risk: high
+      annex_iii: "4(a)"
+      profiles_people: true   # then Art. 6(3) can never lift it out of high-risk
+      classified_by: "Legal team, 2027-01-02"
+      overseers:
+        - {name: "R. Example", competence: "head of recruiting; trained on the tool; may override and stop it"}
+      log_retention_days: 400 # at least 184
+      decision_tools: [reject_candidate, shortlist_candidate]
+      records:                # your own references, copied into the report
+        instructions_for_use: "vendor manual v3"
+        workers_informed: "works council note 12"
+        affected_persons_informed: "line in the application form"
+
+    - name: staff_mood
+      # Kept in the file so that it stays refused. Art. 5(1)(f) has an
+      # exception for medical or safety reasons; Marshal does not model it.
+      agents: [mood-monitor]
+      purpose: "infer employees' emotions at work"
+      role: deployer
+      risk: prohibited
+      practice: "5(1)(f)"
+      classified_by: "Legal team, 2027-01-02"
+
+tool_policy:
+  base:
+    type: risk_tier
+    tiers: {low: allow, medium: require_approval, high: deny}
+  wrappers:
+    - type: rate_limit
+      max_calls: 100
+      window_seconds: 60
+    - type: egress
+      allowed_hosts: ["ourcompany.example", "*.ourcompany.example"]
+    - type: lethal_trifecta
+      tool_capabilities:
+        fetch_url: [untrusted_content]
+        query_crm: [private_data]
+        send_email: [external_communication]
+    - type: runaway_agent
+      identical_call_threshold: 10
+      window_seconds: 60
+    - type: sensitive_data
+      scan_results: credentials
+    - type: ai_act                         # outermost: it only ever tightens
+
+model_policy:
+  base:
+    type: allowlist
+    routes:
+      default-chat-model:
+        - model: our-model
+  wrappers:
+    - type: ai_act

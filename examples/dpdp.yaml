@@ -4,7 +4,7 @@
 #
 # The duties these checks relate to apply from 13 May 2027 (G.S.R. 843(E) and
 # rule 1(4)). Until then, other Indian law applies. Checked 2027-01-02.
-# docs/privacy-laws.md says which duties this helps with and which it cannot.
+# docs/dpdp.md says which duties this helps with and which it cannot.
 #
 #   marshal-ai redteam examples/dpdp.yaml --send-external send_email \
 #     --read-untrusted fetch_url --read-private query_crm --destructive delete_account

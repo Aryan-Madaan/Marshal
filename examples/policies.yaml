@@ -48,8 +48,9 @@ tool_policy:
       max_calls: 100
       window_seconds: 60
     # employment_decision, which the base policy allows everywhere,
-    # requires human approval specifically in the EU (EU AI Act Annex III
-    # territory) — monotonic, this can only add oversight, never remove it.
+    # requires human approval specifically in the EU (our choice for something
+    # the EU AI Act's Annex III lists; the Act does not ask for per-action
+    # approval) — monotonic, this can only add oversight, never remove it.
     - type: jurisdictional_risk_tier
       overrides_by_jurisdiction:
         EU:

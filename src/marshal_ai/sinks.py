@@ -1,7 +1,6 @@
-"""Durable, tamper-evident audit storage — the piece the EU AI Act's
-Article 12 (automatic record-keeping) and Article 26 (deployers must
-retain those logs for >=6 months) obligations actually need once "audit
-sink" has to mean more than "a file on the box that's about to redeploy."
+"""Durable, tamper-evident audit storage, for when the trail has to outlive
+the process: for example the logs an EU AI Act deployer of a high-risk system
+keeps at least six months (Art. 26(6)).
 
 `InMemoryAuditSink` (marshal_ai.audit) doesn't survive a restart at all.
 `JSONLAuditSink` does, but an append-only text file gives you no defense

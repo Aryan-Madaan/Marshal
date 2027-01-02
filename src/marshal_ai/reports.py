@@ -17,13 +17,12 @@ the EU AI Act, which Regulation (EU) 2026/1744 postponed: they apply from
 
   - `article12_activity_record` — a per-period count of allowed / denied
     / approval-required decisions across all three governed surfaces
-    (retrieval, tool calls, model calls). Article 12 requires high-risk
-    systems to *automatically* log their own operation; Article 26
-    requires deployers to *retain* those logs for at least six months.
-    Marshal's audit trail is structurally that log already — this is
-    the rollup that turns "every individual decision, one row each"
-    into the periodic activity summary an actual record-keeping
-    obligation asks for.
+    (retrieval, tool calls, model calls). The name is historical. The Act
+    asks for no such summary: Article 12 is a duty on the provider to
+    design a high-risk system so that it logs events itself, and Article
+    26(6) asks deployers to keep the logs under their control at least six
+    months. Marshal's trail can be part of those logs; this rollup only
+    helps someone read it.
 
 Both work against any `AuditSink` — `InMemoryAuditSink`, `JSONLAuditSink`,
 `marshal_ai.sinks.SQLiteAuditSink`, or your own — via `query()`/
@@ -489,8 +488,7 @@ def article12_activity_record(
     batch of candidate documents, each independently allowed or denied —
     so each entry contributes
     `len(allowed_ids)` to `allowed` and `len(denied_ids)` to `denied`
-    for its period, the same per-decision granularity Article 12 asks
-    for ("automatic recording of events", not "recording of batches").
+    for its period.
     Tool-call and model-call entries contribute 1 to their period per
     entry, keyed off that entry's own `outcome` field.
 
@@ -499,7 +497,7 @@ def article12_activity_record(
     `counts`/`totals` when `shadow == False` and into `shadow_counts`/
     `shadow_totals` when `shadow == True`, never both. A shadow entry
     records what a guard's policy *would* have decided while the real
-    action proceeded regardless — Article 12 is a record of what a
+    action proceeded regardless — this is a record of what a
     system *did*, so a would-have-denied/would-have-required-approval
     entry counted as `denied`/`approval_required` above would state, in
     a document meant for a regulator, that this system enforced
@@ -558,7 +556,10 @@ def article12_activity_record(
 
 def render_activity_record_markdown(report: ActivityRecord) -> str:
     """A clean, pasteable Markdown rendering of `report`."""
-    lines = ["# AI Act Article 12 Activity Record", ""]
+    lines = [
+        "# AI Act Article 12 Activity Record", "",
+        "Counts of Marshal's decisions. Not the system's Article 12 log itself, and not a sign of conformity.", "",
+    ]
     lines.append(f"Generated: {_iso(report.generated_at)}")
     lines.append(f"Granularity: {report.granularity}")
     lines.append(f"Period: {_period_label(report.period_since, report.period_until)}")

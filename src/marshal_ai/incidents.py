@@ -12,9 +12,9 @@ property or the environment) to the market surveillance authority:
 - no later than 10 days in the event of a death (Art. 73(4)).
 
 A deployer that identifies a serious incident must inform the provider
-"immediately" (Art. 26(5)); this module uses 24 hours for that, a common
-reading of the Commission's September 2025 draft guidance, configurable
-via `deployer_notice_hours`. Not legal advice — check the final guidance
+"immediately" (Art. 26(5)); this module uses 24 hours for that, as the
+Commission's September 2025 draft guidance reads it (a draft, not the Act),
+configurable via `deployer_notice_hours`. Not legal advice — check the final guidance
 and your counsel's reading before relying on any deadline here.
 
 What this module does and deliberately doesn't do. Deciding that

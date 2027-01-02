@@ -32,8 +32,7 @@ whatever's already running.
 
 ## Durable audit storage & compliance reports
 
-Durable, tamper-evident SQLite audit storage and Article 12/26-shaped
-compliance reports, generated from the same audit trail every guard
+Durable, tamper-evident SQLite audit storage, and reports generated from the same audit trail every guard
 already writes to. `InMemoryAuditSink` doesn't survive a restart;
 `JSONLAuditSink` does, but an append-only text file can be edited or
 truncated after the fact with no way to detect it. `SQLiteAuditSink`
@@ -48,7 +47,7 @@ guard = ToolGuard(tool=my_tool, audit_sink=sink)
 result = sink.verify()  # ChainVerificationResult(ok=True, checked=142) if nothing's been tampered with
 ```
 
-`marshal_ai.reports` derives two compliance artifacts *purely* from
+`marshal_ai.reports` derives two reports *purely* from
 whatever `AuditSink` you hand it — `InMemoryAuditSink`, `JSONLAuditSink`,
 `SQLiteAuditSink`, or your own:
 
@@ -99,9 +98,10 @@ write to one SQLite trail. Upgrade all of them before you archive.
 Before you delete anything, check the minimum you must keep. India's DPDP
 Rules 6(1)(e) and 8(3) set one year for processing logs (from 13 May 2027),
 so the 180 days above is too short to delete after. The EU AI Act's six
-months (Art. 26(6)) applies to high-risk systems from 2 December 2027. The
+months (Art. 26(6)) applies to high-risk systems from 2 December 2027
+(Annex III) or 2 August 2028 (Annex I). The
 GDPR sets no number: keep logs only as long as you need them. See
-[privacy laws](privacy-laws.md).
+[privacy laws](privacy-laws.md) and [the EU AI Act](eu-ai-act.md).
 
 ## Serious-incident reports (EU AI Act Article 73)
 
@@ -114,16 +114,17 @@ incident = record_incident(sink, Principal("dpo@company"), title="...", category
 print(render_incident_markdown(serious_incident_report(sink, incident.incident_id)))
 ```
 
-The high-risk obligations, Article 73 reporting of high-risk systems among
-them, apply from 2 December 2027 (Annex III) and 2 August 2028 (Annex I)
-since Regulation (EU) 2026/1744.
+Article 73 is about high-risk systems. The Act's high-risk rules apply from 2
+December 2027 (Annex III) and 2 August 2028 (Annex I); we read Article 73 as
+biting from then, although the article carries no date of its own.
 
 Marshal never declares an incident on its own; that's a legal judgment.
 It surfaces signals, records the human declaration (and the awareness
 time that starts the clock) in the tamper-evident trail, and computes the
 Article 73 deadlines: 15 days, 10 for a death, 2 for critical
 infrastructure or widespread infringement, and 24 hours for a deployer's
-notice to the provider. The report includes the related activity (counts,
+notice to the provider (from the Commission's draft guidance of September
+2025, not the Act). The report includes the related activity (counts,
 never content) and chain verification. Publish `sink.anchor()` somewhere
 the database's writer can't rewrite, and `sink.verify(anchor=...)` also
 catches deleted recent records, which a hash chain alone can't. Run

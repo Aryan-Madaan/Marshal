@@ -23,7 +23,8 @@ Marshal is in alpha: the API can change between versions.
 
 - **v0.32** `marshal-ai machine` checks installed software, lock files and
   container parts lists for known holes and retired versions. Data-protection
-  rules for EU GDPR and India's DPDP Act. `serve` checks tool results
+  rules for EU GDPR and India's DPDP Act. An `ai_act:` section
+  holds agents to the EU AI Act uses you declare. `serve` checks tool results
   (`/v1/tools/result`). Corrected: `hosted_in_eea` and `hosted_in_india`
   replace misleading transfer labels in the examples, and the AI Act's
   high-risk dates are now 2 December 2027 and 2 August 2028.

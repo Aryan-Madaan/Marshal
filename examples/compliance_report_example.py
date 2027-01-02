@@ -1,9 +1,8 @@
 """Turning an audit trail into compliance artifacts: durable, tamper-
 evident storage (`SQLiteAuditSink`) plus two reports derived purely from
-its contents (`marshal_ai.reports`) — the pieces the EU AI Act's Article
-12 (automatic record-keeping) and Article 26 (>=6 month log retention)
-obligations for high-risk systems actually need, on top of the audit
-trail every guard already writes to.
+its contents (`marshal_ai.reports`). They help with record-keeping, such as the
+EU AI Act's six-month log retention for deployers of high-risk systems
+(Art. 26(6), from December 2027). They do not meet it on their own.
 
 Scenario: a service makes a few residency-governed model calls across
 jurisdictions (some allowed, one blocked), and an agent attempts a few
