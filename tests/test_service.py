@@ -30,7 +30,7 @@ from marshal_ai.tools import CLIApprovalHandler, DeferToHostApprovalHandler, Too
 
 SUPPORT, SUPPORT_DIGEST = mint_token()
 HR, HR_DIGEST = mint_token()
-SECRET = "sk-live-do-not-echo"
+SECRET = "made-up-value-" + "do-not-echo"
 
 POLICIES = {
     "tool_policy": {

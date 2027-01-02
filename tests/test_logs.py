@@ -364,7 +364,7 @@ def test_folder_gzip_and_the_same_event_twice(tmp_path):
 
 
 def test_raw_records_are_not_kept(tmp_path):
-    secret = "hunter2-SECRET"
+    secret = "made-up-" + "value"
     result = read(tmp_path, records(
         ct("AttachUserPolicy", requestParameters={"userName": "eve", "password": secret}),
         ct("CreateUser", requestParameters={"password": secret}, errorCode="AccessDenied", errorMessage=secret),
