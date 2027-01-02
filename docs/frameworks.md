@@ -150,7 +150,9 @@ which agents a client may act as, their attributes, and how risky each tool
 is. The service speaks plain HTTP on this machine only by default, so put
 TLS in a proxy in front of it.
 
-Endpoints: `POST /v1/tools/{authorize,outcome}`,
+Endpoints: `POST /v1/tools/{authorize,result,outcome}`,
 `POST /v1/models/{resolve,usage,outcome}` and `GET /healthz`. From Python,
-use `ServiceClient`. Run `python examples/decision_service_example.py`. The
-service can't see what a tool returned, so check results in the caller.
+use `ServiceClient`. Run `python examples/decision_service_example.py`. Send
+what a tool returned to `/v1/tools/result` and give the agent only the
+`result` it answers with: that is where keys and hidden instructions are
+blanked out.

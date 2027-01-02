@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "about": "Run in order against `url`. `call` is a CONTRACT.md method. `expect.outcome` is allow, deny, pending or unavailable. `guard` cases say whether the function may run and what the caller gets.",
+  "calls": [
+    {"name": "allowed tool", "call": "authorize", "args": {"principal": "test/a", "tool": "search", "arguments": {"q": "parcels"}}, "expect": {"outcome": "allow"}},
+    {"name": "refused tool", "call": "authorize", "args": {"principal": "test/a", "tool": "wipe_disk", "arguments": {}}, "expect": {"outcome": "deny"}},
+    {"name": "waiting for a person", "call": "authorize", "args": {"principal": "test/a", "tool": "refund", "arguments": {"order": 42}}, "expect": {"outcome": "pending", "has": "approval_id"}},
+    {"name": "the same call keeps its approval id, whatever the key order", "call": "authorize", "args": {"principal": "test/u", "tool": "refund", "arguments": {"b": [1, 2.5, null, true], "a": "₹ é 😀 \" \\ \n"}}, "repeat": {"arguments": {"a": "₹ é 😀 \" \\ \n", "b": [1, 2.5, null, true]}}, "expect": {"outcome": "pending", "same": "approval_id"}},
+    {"name": "someone else's agent", "call": "authorize", "args": {"principal": "other/a", "tool": "search", "arguments": {}}, "expect": {"outcome": "unavailable"}},
+    {"name": "acting for a person, with context and a run id", "call": "authorize", "args": {"principal": "test/a", "tool": "search", "arguments": {}, "on_behalf_of": ["ann"], "context": {"jurisdiction": "EU"}, "run_id": "run-1"}, "expect": {"outcome": "allow"}},
+    {"name": "clean result", "call": "checkResult", "args": {"principal": "test/a", "tool": "search", "arguments": {}, "result": {"n": [1, "two", null]}}, "expect": {"outcome": "allow", "result": {"n": [1, "two", null]}}},
+    {"name": "empty result", "call": "checkResult", "args": {"principal": "test/a", "tool": "search", "arguments": {}, "result": null}, "expect": {"outcome": "allow", "result": null}},
+    {"name": "model", "call": "resolveModel", "args": {"principal": "test/a", "logical_name": "chat"}, "expect": {"outcome": "allow", "model": "small", "fallbacks": ["tiny"]}},
+    {"name": "unlisted model", "call": "resolveModel", "args": {"principal": "test/a", "logical_name": "other"}, "expect": {"outcome": "deny"}},
+    {"name": "usage", "call": "reportUsage", "args": {"principal": "test/a", "model": "small", "prompt_tokens": 10, "completion_tokens": 5}, "expect": {"outcome": "recorded"}},
+    {"name": "model outcome", "call": "reportModel", "args": {"principal": "test/a", "model": "small", "success": false, "latency_ms": 12.5, "error": "TimeoutError"}, "expect": {"outcome": "recorded"}}
+  ],
+  "guard": [
+    {"name": "runs once and returns the result", "args": {"principal": "test/g", "tool": "search", "arguments": {"q": "x"}}, "function_returns": {"ok": true}, "expect": {"runs": 1, "returns": {"ok": true}}},
+    {"name": "refused tool never runs", "args": {"principal": "test/g", "tool": "wipe_disk", "arguments": {}}, "function_returns": 1, "expect": {"runs": 0, "error": "refused"}},
+    {"name": "pending tool never runs", "args": {"principal": "test/g", "tool": "refund", "arguments": {"order": 7}}, "function_returns": 1, "expect": {"runs": 0, "error": "pending"}},
+    {"name": "the function's own error reaches the caller", "args": {"principal": "test/g", "tool": "search", "arguments": {}}, "function_fails": true, "expect": {"runs": 1, "error": "the function's own"}},
+    {"name": "no server", "base": "http://127.0.0.1:1", "args": {"principal": "test/g", "tool": "search", "arguments": {}}, "function_returns": 1, "expect": {"runs": 0, "error": "unavailable"}}
+  ],
+  "faults": {
+    "about": "With base address `fault_url` + path and a 2 second timeout, authorize, checkResult and resolveModel must all say no, and guard must not run its function. Afterwards GET `fault_url`/redirected must answer 0.",
+    "paths": ["/wrong-case", "/not-a-string", "/missing-decision", "/array", "/not-json", "/empty", "/created", "/server-error", "/unauthorized", "/redirect", "/too-big", "/slow", "/cut-off", "/unknown-decision"]
+  },
+  "construction": {
+    "about": "Creating a client must fail for these addresses, unless the plain-HTTP option is set for the first two.",
+    "refused": ["http://marshal.example:8787", "http://10.0.0.5:8787", "ftp://localhost", "not a url", "", "http://user:pass@localhost:8787"],
+    "accepted": ["http://localhost:8787", "http://127.0.0.1:8787/", "http://[::1]:8787", "https://marshal.example"]
+  }
+}

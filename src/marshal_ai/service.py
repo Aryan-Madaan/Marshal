@@ -12,6 +12,8 @@ caller asks, acts only on "allow", and reports what happened.
 
     POST /v1/tools/authorize  {principal, tool, arguments, on_behalf_of?, context?, run_id?}
          -> {decision: "allow"|"deny"|"pending", reason, approval_id?}
+    POST /v1/tools/result     {principal, tool, arguments, result, on_behalf_of?, context?, run_id?}
+         -> {decision: "allow"|"deny", result?, reason?}   give the agent only this `result`
     POST /v1/tools/outcome    {principal, tool, success, latency_ms?, error?, arguments?, ...}
     POST /v1/models/resolve   {principal, logical_name, on_behalf_of?, context?, run_id?}
          -> {decision: "allow"|"deny", model?, reason, fallbacks}
@@ -92,7 +94,7 @@ from marshal_ai.tools import (
     AutoApprove,
     CLIApprovalHandler,
     DeferToHostApprovalHandler,
-    ToolCallDenied,
+    ToolCallDenied, ToolResultBlocked,
     ToolDecision,
     ToolGuard,
     ToolPolicy,
@@ -357,6 +359,7 @@ class DecisionService:
         report = {"success", "latency_ms", "error"}
         self._routes = {
             "/v1/tools/authorize": (self._authorize, common | {"tool", "arguments", "context"}),
+            "/v1/tools/result": (self._tool_result, common | {"tool", "arguments", "context", "result"}),
             "/v1/tools/outcome": (self._tool_outcome, common | report | {"tool", "arguments", "context"}),
             "/v1/models/resolve": (self._resolve, common | {"logical_name", "context"}),
             "/v1/models/usage": (self._usage, common | {"model", "prompt_tokens", "completion_tokens"}),
@@ -460,6 +463,16 @@ class DecisionService:
         except ToolCallDenied as denied:
             return {"decision": "deny", "reason": denied.reason}
         return {"decision": "allow", "reason": decision.reason}
+
+    def _tool_result(self, principal: Principal, data: dict[str, Any]) -> dict[str, Any]:
+        if "arguments" not in data or "result" not in data:
+            raise _Refused(400, "arguments and result are required")
+        guard, arguments, tier, context = self._tool(data)
+        try:
+            result = guard.inspect_result(principal, arguments, data["result"], risk_tier=tier, context=context)
+        except ToolResultBlocked as blocked:
+            return {"decision": "deny", "reason": blocked.reason}
+        return {"decision": "allow", "result": result}
 
     def _tool_outcome(self, principal: Principal, data: dict[str, Any]) -> dict[str, Any]:
         success, latency, error = _report(data)
