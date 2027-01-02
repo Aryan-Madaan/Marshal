@@ -28,7 +28,7 @@ Anthropic case, or `python examples/adk_gemini_example.py` specifically
 for Google ADK's default model path (both denial-path-only, so they run
 with no API key).
 
-Patches every model-call entry point of the OpenAI, Anthropic and Google
+Patches the chat and text-generation calls of the OpenAI, Anthropic and Google
 GenAI SDKs, sync and async: `create`, `parse` and `stream` for chat
 completions, the OpenAI Responses API, and Anthropic `messages` and
 `beta.messages`, plus Gemini's `generate_content` and

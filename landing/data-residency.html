@@ -650,7 +650,7 @@
       whatever data is in that prompt. <strong>GDPR, the UK GDPR, Thailand's
       PDPA, Singapore's PDPA, and India's DPDP Act each apply a genuinely
       different legal test to that same act</strong> — and most model-routing
-      code has no idea any of them exist. Marshal does, and it holds the line.
+      code has no idea any of them exist. Marshal checks each call made through it, using the jurisdiction you declare.
     </p>
 
     <div class="checkpoint" id="checkpoint">
@@ -758,7 +758,7 @@ model = guard.resolve(alice, <span class="s">"default-chat-model"</span>, contex
 
 guard.resolve(alice, <span class="s">"default-chat-model"</span>, context={<span class="s">"jurisdiction"</span>: <span class="s">"TH"</span>})
 <span class="c"># -&gt; raises ModelCallDenied. Fails closed — no silent fall-through.</span></pre>
-    <p class="code-caption">verbatim from README.md / examples/residency_example.py</p>
+    <p class="code-caption">adapted from examples/residency_example.py</p>
   </section>
 
   <section class="block wrap" id="library">
