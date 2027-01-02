@@ -131,5 +131,11 @@ required-environments = [
     "sys_platform == 'win32' and platform_machine == 'AMD64'",
 ]
 
+# Metadata 2.4, because the tools that check and upload releases don't all accept 2.5 yet.
 [tool.hatch.build.targets.wheel]
 packages = ["src/marshal_ai"]
+core-metadata-version = "2.4"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "CHANGELOG.md", "SECURITY.md"]
+core-metadata-version = "2.4"
