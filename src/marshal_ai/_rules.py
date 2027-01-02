@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from marshal_ai._hints import did_you_mean
 from marshal_ai.tools.base import ToolDecision
 
 _SEVERITY = {"allow": 0, "require_approval": 1, "deny": 2}
@@ -42,5 +43,5 @@ def _known_keys(raw: Any, allowed: "frozenset[str] | set[str]", where: str) -> d
         raise ValueError(f"{where} must be a mapping")
     unknown = sorted(str(k) for k in set(raw) - set(allowed))
     if unknown:
-        raise ValueError(f"{where}: unknown key(s) {unknown}")
+        raise ValueError(f"{where}: unknown key(s) {unknown}{did_you_mean(unknown[0], allowed)}")
     return dict(raw)

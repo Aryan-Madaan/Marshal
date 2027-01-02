@@ -104,6 +104,8 @@ class ReplayGroup:
 
 @dataclass(frozen=True)
 class ReplayReport:
+    """What a changed policy file would do to recorded calls."""
+
     total: int  # decisions compared
     surfaces: dict[str, int]
     changes: dict[str, int]  # every kind in CHANGE_KINDS, zeros included
@@ -273,6 +275,7 @@ def _cell(text: str) -> str:
 
 
 def render_replay_markdown(report: ReplayReport) -> str:
+    """A `ReplayReport` as a Markdown page."""
     lines = [
         f"# Policy replay: {sum(report.changes.values())} of {report.total} decisions would change",
         "",

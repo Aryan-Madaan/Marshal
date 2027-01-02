@@ -3,7 +3,6 @@ import sqlite3
 import time
 from pathlib import Path
 
-import pytest
 
 from marshal_ai.audit import AuditEntry
 from marshal_ai.models import ModelCallEntry

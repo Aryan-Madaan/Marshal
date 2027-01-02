@@ -214,7 +214,7 @@ def test_default_block_detectors_are_credentials_not_pii():
 
 import time  # noqa: E402
 
-from marshal_ai.sensitive import DEFAULT_BLOCK_DETECTORS, DEFAULT_DETECTORS, canonicalize  # noqa: E402
+from marshal_ai.sensitive import DEFAULT_DETECTORS, canonicalize  # noqa: E402
 
 ADVERSARIAL = {
     "long-local-part-no-at": "a" * 100_000,

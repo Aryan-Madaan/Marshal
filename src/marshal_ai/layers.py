@@ -46,6 +46,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Callable, Generic, Iterable, Mapping, Optional, Sequence, TypeVar
 
+from marshal_ai._hints import did_you_mean
 from marshal_ai.models.base import ModelCallRequest, ModelDecision, ModelPolicy
 from marshal_ai.models.policies import AllowAllModels
 from marshal_ai.policy import Policy, PolicyDecision, Principal
@@ -372,7 +373,7 @@ def _mapping(value: Any, where: str, needed: set[str], optional: set[str] = froz
     if missing := sorted(needed - set(value)):
         raise ValueError(f"{where}: missing {', '.join(missing)}")
     if unknown := sorted(str(k) for k in set(value) - needed - optional):
-        raise ValueError(f"{where}: unknown key(s) {', '.join(unknown)}")
+        raise ValueError(f"{where}: unknown key(s) {', '.join(unknown)}{did_you_mean(unknown[0], needed | optional)}")
     return value
 
 

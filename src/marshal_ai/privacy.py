@@ -59,6 +59,8 @@ _AGENT_ALERT = re.compile(r"(health:agent:|defend:(?:agent|account):[a-z_]+:)(.*
 
 
 class PseudonymizingAuditSink(AuditSink):
+    """Wrap an audit sink so that identities are stored as keyed pseudonyms."""
+
     def __init__(self, inner: AuditSink, key: bytes, prefix: str = "p-") -> None:
         if not isinstance(key, (bytes, bytearray)) or len(key) < 16:
             raise ValueError("key must be at least 16 random bytes (e.g. os.urandom(32))")

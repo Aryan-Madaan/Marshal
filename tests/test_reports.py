@@ -1,4 +1,3 @@
-import time
 
 from marshal_ai.audit import AuditEntry, InMemoryAuditSink
 from marshal_ai.models import ModelCallEntry

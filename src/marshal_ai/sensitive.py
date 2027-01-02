@@ -135,6 +135,8 @@ def canonicalize(text: str) -> str:
 
 @dataclass(frozen=True)
 class Finding:
+    """How often one detector matched. It never holds the matched text."""
+
     detector: str
     count: int
 

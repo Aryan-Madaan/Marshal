@@ -1,0 +1,46 @@
+# Marshal
+
+> An open-source security framework for AI agents (Python, MIT). It allows,
+> refuses or holds for a person what an agent does, and keeps a record. The
+> package is `marshal-ai`; import `marshal_ai`.
+
+## Start here
+
+- [README.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/README.md): What Marshal does and how to start
+- [skills/add-marshal/SKILL.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/skills/add-marshal/SKILL.md): Steps for an AI tool that adds Marshal to a project
+- [docs/ai-assistants.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/ai-assistants.md): How to ask your AI tool, and what to check afterwards
+
+## Guides
+
+- [docs/policy-files.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/policy-files.md): Rules in YAML or JSON: format, replay, attack tests, shadow mode
+- [docs/layers.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/layers.md): Company, team, country and agent rules together, and exceptions
+- [docs/frameworks.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/frameworks.md): LangChain, OpenAI Agents, Claude Agent SDK, ADK and other languages
+- [docs/tools.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/tools.md): Tool calls: approvals, limits, results, MCP, emergency stop
+- [docs/models.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/models.md): Which models, budgets, limits and fallbacks
+- [docs/gateway.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/gateway.md): Put Marshal in front of an agent's tools and models with no code
+- [docs/retrieval.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/retrieval.md): What an agent may read from your documents
+- [docs/extending.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/extending.md): Your own rules, stores, approvals and alerts
+
+## Checking and operating
+
+- [docs/scan.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/scan.md): Find problems in a project before it runs
+- [docs/machine.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/machine.md): Find known holes in installed software
+- [docs/terraform.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/terraform.md): Check a Terraform change before applying it
+- [docs/detect-and-contain.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/detect-and-contain.md): Find attacks in the record and stop the agent
+- [docs/operations.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/operations.md): Health, alerts, costs and incidents
+- [docs/audit-and-compliance.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/audit-and-compliance.md): The audit trail and reports
+- [docs/verify.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/verify.md): Check that your copy of Marshal is genuine
+- [SECURITY.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/SECURITY.md): What Marshal defends against, and its known limits
+
+## Laws
+
+- [docs/privacy-laws.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/privacy-laws.md): Which privacy duties Marshal helps with and which it cannot
+- [docs/gdpr.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/gdpr.md): GDPR checks
+- [docs/dpdp.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/dpdp.md): India DPDP checks
+- [docs/eu-ai-act.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/docs/eu-ai-act.md): EU AI Act checks
+
+## Optional
+
+- [AGENTS.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/AGENTS.md): For changing Marshal itself
+- [DESIGN_DECISIONS.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/DESIGN_DECISIONS.md): Why it is built this way
+- [clients/CONTRACT.md](https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/clients/CONTRACT.md): What a client in another language must do

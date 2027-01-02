@@ -120,10 +120,15 @@ def _print_entries(entries: list[AuditableEvent]) -> None:
 
 def cmd_tail(args: argparse.Namespace) -> None:
     sink = JSONLAuditSink(args.path)
-    entries = sink.query(
-        principal_id=args.principal,
-        denied_only=args.denied_only,
-    )
+    try:
+        entries = sink.query(
+            principal_id=args.principal,
+            denied_only=args.denied_only,
+        )
+    except UnicodeDecodeError:
+        raise SystemExit(_terminal_safe(
+            f"{args.path} is not a .jsonl log. For a database such as audit.db, use `marshal-ai health`, or in "
+            "Python: SQLiteAuditSink(path).tail(20)")) from None
     _print_entries(entries[-args.n :])
 
     if not args.follow:
@@ -620,6 +625,7 @@ _ANSWERS = {"allow": "allowed", "deny": "refused", "require_approval": "asks a p
 
 def cmd_explain(args: argparse.Namespace) -> None:
     """Which rules apply to one call. Nothing is run, counted or recorded."""
+    from marshal_ai._hints import did_you_mean
     from marshal_ai.config import PolicyConfigError, load_policies
     from marshal_ai.layers import LayerAnswer
     from marshal_ai.models import ModelCallRequest
@@ -680,6 +686,8 @@ def cmd_explain(args: argparse.Namespace) -> None:
             lines.append(f"  {answer.layer}: doesn't apply, {answer.why}")
     if final.outcome == "deny" and all(a.outcome in ("allow", None) for a in answers) and any(a.applies for a in answers):
         lines.append(f"  Together: {final.reason}")
+    if not args.model and settings["tools"] and args.name not in settings["tools"]:
+        lines.append(f"  {args.name} is not a tool in {found}{did_you_mean(args.name, settings['tools'])}")
     if not any(a.applies for a in answers):
         lines.append("  No rules apply to this call, so it is refused.")
     lines += ["", f"Rules version {loaded.version}. Checked with no arguments and unused limits: a real call can",
@@ -803,6 +811,12 @@ def cmd_gateway_models(args: argparse.Namespace) -> None:
     from marshal_ai.gateway._run import run_models
 
     raise SystemExit(run_models(args))
+
+
+def cmd_schema(args: argparse.Namespace) -> None:
+    from marshal_ai.schema import policy_schema, settings_schema
+
+    print(json.dumps((settings_schema if args.file == "settings" else policy_schema)(), indent=2))
 
 
 def cmd_scan(args: argparse.Namespace) -> None:
@@ -1120,6 +1134,12 @@ def build_parser() -> argparse.ArgumentParser:
                            help="Forward a request field this version does not know (repeatable)")
     gw_models.add_argument("--no-prompt-scan", action="store_true", help="Do not look for secrets in prompts")
     gw_models.set_defaults(func=cmd_gateway_models)
+
+    sch_parser = subparsers.add_parser(
+        "schema", help="Print the JSON Schema of policy files, for editors and AI coding tools")
+    sch_parser.add_argument("file", nargs="?", choices=["policy", "settings"], default="policy",
+                            help="policy: policies.yaml (default); settings: marshal.yaml")
+    sch_parser.set_defaults(func=cmd_schema)
 
     sc_parser = subparsers.add_parser("scan", help="Check an AI-agent project for security problems, in plain language")
     sc_parser.add_argument("path", nargs="?", default=".", help="Project folder or file (default: here)")

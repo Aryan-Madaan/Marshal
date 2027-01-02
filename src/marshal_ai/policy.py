@@ -85,6 +85,8 @@ class Principal:
 
 @dataclass(frozen=True)
 class PolicyDecision:
+    """What a retrieval `Policy` answers about one document."""
+
     allowed: bool
     reason: str
 

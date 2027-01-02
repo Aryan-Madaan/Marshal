@@ -13,6 +13,7 @@ _PARENT_RUN_ID: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("
 
 
 def current_run_id() -> Optional[str]:
+    """The id of the `agent_run` block the code is in, or None."""
     return _RUN_ID.get()
 
 

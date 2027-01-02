@@ -146,6 +146,8 @@ _NOT_PROBING = ("rate limit exceeded", "circuit breaker open", "runaway-agent br
 
 @dataclass(frozen=True)
 class DefenseRule:
+    """One pattern `detect` looks for, with what to do and what looks the same."""
+
     id: str
     severity: str
     threshold: int  # how many counted events (see each rule) it takes

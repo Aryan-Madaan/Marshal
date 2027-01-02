@@ -80,6 +80,7 @@ class Inventory:
 
 
 def build_inventory(sink: AuditSink, since: Optional[float] = None) -> Inventory:
+    """Which agents used which tools, servers and models, from the audit trail."""
     counts: dict[tuple[str, str, str], list[int]] = defaultdict(lambda: [0, 0])
 
     def add(source: str, target: str, relation: str, denied: bool) -> None:

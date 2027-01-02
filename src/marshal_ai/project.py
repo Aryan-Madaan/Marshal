@@ -82,6 +82,9 @@ register_entry_type("start", StartEntry)
 
 @dataclass(frozen=True)
 class Project:
+    """An agent connected to the settings in `marshal.yaml`: its rules, record,
+    limits and stop list. Get one from `load_project`."""
+
     policies: LoadedPolicies
     tool_policy: ToolPolicy
     audit_sink: AuditSink

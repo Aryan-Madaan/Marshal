@@ -14,7 +14,7 @@ from langchain_core.retrievers import BaseRetriever  # noqa: E402
 from langchain_core.vectorstores import InMemoryVectorStore  # noqa: E402
 
 from marshal_ai.adapters import from_langchain_retriever  # noqa: E402
-from marshal_ai.policy import AttributePolicy, GroupPolicy, Principal
+from marshal_ai.policy import AttributePolicy, Principal
 from marshal_ai.retrieval import RetrievalGuard  # noqa: E402
 
 

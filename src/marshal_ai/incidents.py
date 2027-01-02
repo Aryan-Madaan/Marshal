@@ -137,6 +137,8 @@ def record_incident(
 
 @dataclass(frozen=True)
 class IncidentSignal:
+    """Repeated events in the audit trail that a person may want to call an incident."""
+
     signal: str
     count: int
     first_seen: float
@@ -227,6 +229,8 @@ def incident_candidates(
 
 @dataclass(frozen=True)
 class IncidentReport:
+    """A serious-incident report with its deadlines, from `serious_incident_report`."""
+
     incident: dict[str, Any]
     legal_basis: str
     authority_deadline: float  # provider -> market surveillance authority
@@ -333,6 +337,7 @@ def _iso(ts: float) -> str:
 
 
 def render_incident_markdown(report: IncidentReport) -> str:
+    """An `IncidentReport` as a Markdown page."""
     inc = report.incident
     lines = [
         f"# Serious incident report — {inc['incident_id']}",

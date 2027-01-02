@@ -54,6 +54,8 @@ __all__ = ["EvaluationEntry", "Score", "evaluate", "record_evaluation"]
 
 @dataclass(frozen=True)
 class Score:
+    """A quality check's verdict on one output."""
+
     passed: bool
     score: Optional[float] = None
 

@@ -78,6 +78,8 @@ _SEVERITY_RANK = {"warning": 1, "critical": 2}
 
 @dataclass(frozen=True)
 class Alert:
+    """Something a person should be told about. `AlertManager` delivers it."""
+
     key: str  # stable identity used for deduplication
     severity: str  # "warning" | "critical"
     title: str
@@ -202,6 +204,8 @@ def slack_payload(notice: AlertNotice) -> dict[str, Any]:
 
 
 class WebhookNotifier:
+    """Send alerts to a web address, signed if you give a secret."""
+
     def __init__(
         self,
         url: str,
@@ -250,6 +254,8 @@ class WebhookNotifier:
 
 @dataclass(frozen=True)
 class AlertEntry:
+    """The record of an alert opening, changing or being acknowledged."""
+
     timestamp: float
     principal_id: str  # "marshal", or the operator who acknowledged
     action: str  # "opened" | "escalated" | "resolved" | "acknowledged" | "dead_letter"
@@ -310,6 +316,8 @@ _COLUMNS = "key, state, severity, title, detail, source, first_seen, last_seen, 
 
 
 class AlertManager:
+    """Keep alerts in a file, send each to your notifiers, and retry failures."""
+
     def __init__(
         self,
         path: "str | Path",

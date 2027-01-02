@@ -65,6 +65,8 @@ class RedTeamTargets:
 
 @dataclass(frozen=True)
 class ScenarioResult:
+    """What happened in one attack of `run_redteam`."""
+
     id: str
     title: str
     threat: str
@@ -88,6 +90,8 @@ Scenario = Callable[[PolicyFactory, RedTeamTargets], "list[ScenarioResult]"]
 
 @dataclass(frozen=True)
 class RedTeamReport:
+    """The results of `run_redteam`. `passed` is False if any attack got through."""
+
     results: list[ScenarioResult] = field(default_factory=list)
 
     @property
@@ -270,6 +274,7 @@ def run_redteam(
 
 
 def render_redteam_markdown(report: RedTeamReport) -> str:
+    """A `RedTeamReport` as a Markdown table."""
     icon = {True: "PASS", False: "FAIL", None: "n/a"}
     lines = [f"**Red-team result: {'PASS' if report.passed else 'FAIL'}**", "",
              "| | Scenario | Threat | Outcome | Detail |", "|---|---|---|---|---|"]

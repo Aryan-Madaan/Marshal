@@ -31,6 +31,8 @@ _ENTRY_TYPES: dict[str, type] = {}
 
 
 def register_entry_type(kind: str, cls: type) -> None:
+    """Teach the audit sinks to read back your own kind of entry. `cls` is a
+    dataclass with `timestamp`, `principal_id` and `to_dict()`."""
     _ENTRY_TYPES[kind] = cls
 
 

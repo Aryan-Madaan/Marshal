@@ -120,6 +120,8 @@ register_entry_type("grant", GrantEntry)
 
 @dataclass(frozen=True)
 class Grant:
+    """A person's approval in advance: one tool, one agent, limited uses and time."""
+
     id: str
     agent: str
     tool: str
@@ -209,6 +211,8 @@ def _covers(grant: Grant, request: ToolCallRequest) -> bool:
 
 
 class Grants:
+    """The grants database: issue, revoke and use standing approvals."""
+
     def __init__(
         self,
         path: "str | Path",

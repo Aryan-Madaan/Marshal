@@ -74,6 +74,8 @@ class AIActError(ValueError):
 
 @dataclass(frozen=True)
 class Overseer:
+    """A named person who oversees an AI use declared under `ai_act:`."""
+
     name: str
     competence: str  # training and authority, in your words (Art. 26(2))
 
@@ -511,6 +513,7 @@ def _day(timestamp: Optional[float]) -> str:
 
 
 def render_ai_use_report_markdown(report: Mapping[str, Any]) -> str:
+    """The result of `ai_use_report` as a Markdown page."""
     def counts(values: Mapping[str, int]) -> str:
         return ", ".join(f"{k} {v}" for k, v in sorted(values.items())) or "none"
 

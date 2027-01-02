@@ -1,3 +1,13 @@
+"""Marshal: a security framework for AI agents. It decides what an agent may
+read, do and send, asks a person when it should, and keeps a record.
+
+Start with `load_project` (a project set up by `marshal-ai`), or
+`load_policies` with `ToolGuard`, `ModelGuard` and `RetrievalGuard`.
+Framework adapters are in `marshal_ai.integrations`. Everything fails closed.
+"""
+
+from typing import TYPE_CHECKING
+
 from marshal_ai.audit import AuditableEvent, AuditEntry, AuditSink, InMemoryAuditSink, JSONLAuditSink, register_entry_type
 from marshal_ai.config import LoadedPolicies, PolicyConfigError, load_policies, register_builder
 from marshal_ai.retrieval import Document, RetrievalGuard
@@ -413,3 +423,25 @@ __all__ = [
     "check_plan_file",
     "VendorAlert",
 ]
+
+
+# Names people look for here that live in a submodule, so the error says where.
+_ELSEWHERE = {
+    "ToolGovernor": "marshal_ai.integrations",
+    "MarshalToolMiddleware": "marshal_ai.integrations.langchain",
+    "govern_tools": "marshal_ai.integrations.openai_agents",
+    "marshal_tool_guardrail": "marshal_ai.integrations.openai_agents",
+    "marshal_hooks": "marshal_ai.integrations.claude_agent_sdk",
+    "MarshalPlugin": "marshal_ai.integrations.adk",
+    "MarshalToolset": "marshal_ai.integrations.pydantic_ai",
+    "MarshalFunctionMiddleware": "marshal_ai.integrations.agent_framework",
+    "enable_crewai": "marshal_ai.integrations.crewai",
+}
+
+
+if not TYPE_CHECKING:  # a type checker would otherwise accept any name
+
+    def __getattr__(name):
+        if name in _ELSEWHERE:
+            raise ImportError(f"import it from its own module: from {_ELSEWHERE[name]} import {name}")
+        raise AttributeError(f"module 'marshal_ai' has no attribute {name!r}")

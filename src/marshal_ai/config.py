@@ -206,9 +206,11 @@ import hashlib
 import json
 import time
 from dataclasses import dataclass
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from marshal_ai._hints import did_you_mean
 from marshal_ai.audit import AuditSink
 from marshal_ai.ai_act import (
     AIActModelPolicy,
@@ -357,7 +359,9 @@ _SURFACE_KEYS: dict[str, str] = {
 
 def _require(params: dict[str, Any], key: str) -> Any:
     if key not in params:
-        raise PolicyConfigError(f"missing required param {key!r}")
+        # Someone who wrote `max_call` should be told, not only that `max_calls` is missing.
+        close = get_close_matches(key, [str(k) for k in params], n=1)
+        raise PolicyConfigError(f"missing required param {key!r}" + (f"; you wrote {close[0]!r}" if close else ""))
     return params.pop(key)
 
 
@@ -821,6 +825,26 @@ for _surface, _wrapper in (("tool", AIActToolPolicy), ("model", AIActModelPolicy
     register_builder(_surface, "ai_act", "wrapper", _section_builder("ai_act", _surface, _wrapper))
 
 
+def _type_hint(surface: str, type_name: str, role: str) -> str:
+    other = sorted(s for s, t in _REGISTRY if t == type_name and s != surface)
+    if other:
+        return f"; it is a type of {other[0]}_policy, not of {surface}_policy"
+    known = sorted(t for (s, t), entry in _REGISTRY.items() if s == surface and entry.role == role)
+    return did_you_mean(type_name, known) or f"; {surface} {role} types: {', '.join(known)}"
+
+
+def _param_hint(surface: str, type_name: str, message: str) -> str:
+    """Which params the type takes, after an error about its params."""
+    if not message.startswith(("unknown param(s)", "missing required param")):
+        return ""
+    from marshal_ai.schema import _TYPES  # imported on error only: it imports this module
+
+    for types in _TYPES[surface].values():
+        if type_name in types:
+            return f" ({type_name} takes: {', '.join(types[type_name][1]) or 'no params'})"
+    return ""
+
+
 def _build_step(
     config_key: str,
     surface: str,
@@ -850,7 +874,8 @@ def _build_step(
 
     entry = _REGISTRY.get((surface, type_name))
     if entry is None:
-        raise PolicyConfigError(f"{config_key}.{step_path}: unknown type {type_name!r}")
+        raise PolicyConfigError(f"{config_key}.{step_path}: unknown type {type_name!r}"
+                                + _type_hint(surface, type_name, expected_role))
     if entry.role != expected_role:
         if expected_role == "base":
             raise PolicyConfigError(
@@ -867,7 +892,7 @@ def _build_step(
             return entry.fn(spec)
         return entry.fn(spec, base)
     except PolicyConfigError as exc:
-        raise PolicyConfigError(f"{config_key}.{step_path}: {exc}") from exc
+        raise PolicyConfigError(f"{config_key}.{step_path}: {exc}{_param_hint(surface, type_name, str(exc))}") from exc
     except (TypeError, ValueError, KeyError) as exc:
         # A real policy constructor's own invariant check (e.g.
         # RiskTierPolicy rejecting a bad outcome string) — still the
@@ -886,7 +911,8 @@ def _build_surface(config_key: str, surface: str, spec: Any, around_base: Option
     base_spec = spec.pop("base")
     wrappers_spec = spec.pop("wrappers", [])
     if spec:
-        raise PolicyConfigError(f"{config_key}: unknown key(s) {sorted(spec)}")
+        raise PolicyConfigError(f"{config_key}: unknown key(s) {sorted(spec)}"
+                                + did_you_mean(sorted(spec)[0], ("base", "wrappers")))
     if not isinstance(wrappers_spec, list):
         raise PolicyConfigError(f"{config_key}.wrappers: expected a list, got {type(wrappers_spec).__name__}")
 
@@ -994,7 +1020,8 @@ def _build_rules(data: dict[str, Any], consent: Optional[ConsentSource],
 
     unknown_top = set(data) - set(_SURFACE_KEYS)
     if unknown_top:
-        raise PolicyConfigError(f"unknown top-level key(s) {sorted(unknown_top)}")
+        raise PolicyConfigError(f"unknown top-level key(s) {sorted(unknown_top)}" + did_you_mean(
+            sorted(unknown_top)[0], (*_SURFACE_KEYS, *_RULE_SECTIONS, "version", "layers", "exceptions")))
 
     token = _LOAD_RULES.set(sections)
     try:

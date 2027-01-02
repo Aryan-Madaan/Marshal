@@ -83,6 +83,8 @@ CREATE TABLE IF NOT EXISTS quarantine_history (
 
 @dataclass(frozen=True)
 class QuarantineEntry:
+    """The record of someone stopping or releasing something."""
+
     timestamp: float
     principal_id: str  # the operator who acted
     action: str  # "quarantine" | "release"
@@ -114,6 +116,9 @@ class QuarantineUnavailable(RuntimeError):
 
 
 class Quarantine:
+    """The list of stopped agents, tools and models, shared by processes through
+    one SQLite file."""
+
     def __init__(self, path: "str | Path", audit_sink: Optional[AuditSink] = None) -> None:
         self._path = Path(path)
         self._audit_sink = audit_sink

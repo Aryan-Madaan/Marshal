@@ -67,6 +67,10 @@ marshal-ai defend agents=audit.db aws=cloudtrail/ onprem=/var/log/auth.log    # 
 marshal-ai defend audit.db --quarantine quarantine.db --contain high    # and stop it
 ```
 
+**Using an AI coding tool?** Ask it to add Marshal, using
+[these steps](skills/add-marshal/SKILL.md). The rules stay your decision. See
+[what to check afterwards](docs/ai-assistants.md).
+
 ## What it looks like in code
 
 ```python

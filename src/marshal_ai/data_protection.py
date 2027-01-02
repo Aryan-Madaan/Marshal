@@ -27,6 +27,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Iterable, Iterator, Mapping, Optional
 
+from marshal_ai._hints import did_you_mean
 from marshal_ai._rules import _Refusal, _Verdict, _known_keys, _names, _tighten
 from marshal_ai.models.base import ModelCallRequest, ModelDecision, ModelPolicy, ModelPolicyWrapper
 from marshal_ai.models.policies import _first_compliant
@@ -650,7 +651,7 @@ def rules_from_mapping(section: Any, consent: Optional[ConsentSource] = None) ->
     }
     unknown = sorted(str(k) for k in set(section) - keys)
     if unknown:
-        raise ValueError(f"unknown key(s) {unknown}")
+        raise ValueError(f"unknown key(s) {unknown}{did_you_mean(unknown[0], keys)}")
     if "law" not in section or "purposes" not in section:
         raise ValueError("'law' and 'purposes' are required")
     return DataProtectionRules(consent=consent, **section)

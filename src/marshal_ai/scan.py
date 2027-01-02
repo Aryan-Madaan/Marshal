@@ -220,6 +220,8 @@ class ScanFinding:
 
 @dataclass(frozen=True)
 class ScanReport:
+    """What `scan_project` found, checked and could not check."""
+
     findings: list[ScanFinding] = field(default_factory=list)  # worst first
     checked: list[str] = field(default_factory=list)
     not_checked: list[str] = field(default_factory=list)

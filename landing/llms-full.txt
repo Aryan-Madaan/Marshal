@@ -1,0 +1,3256 @@
+# Marshal
+
+> An open-source security framework for AI agents (Python, MIT). It allows,
+> refuses or holds for a person what an agent does, and keeps a record. The
+> package is `marshal-ai`; import `marshal_ai`.
+
+<!-- file: README.md -->
+
+# Marshal
+
+**The open-source security framework for AI agents.** See what your agents
+do, stop what they shouldn't, and prove it afterwards. Free, and it runs in
+your cloud or on your own servers.
+
+An AI agent reads things strangers wrote, holds keys to your systems, and
+acts on its own. One hidden instruction in an email or a web page can turn
+it against you. Marshal sits between the agent and everything it can touch:
+documents, tools, models and other agents. It decides what is allowed, asks
+a person when it should, and keeps a record. Store its checkpoint elsewhere
+and later edits show.
+
+You don't need a security team to start.
+
+**[Website](https://aryan-madaan.github.io/Marshal/)** ·
+**[Product plan](https://aryan-madaan.github.io/Marshal/plan.html)** ·
+**[Changelog](CHANGELOG.md)** · **[Known limits](SECURITY.md)**
+
+## Start in three steps
+
+```bash
+pip install "marshal-ai[config] @ git+https://github.com/Aryan-Madaan/marshal"
+```
+
+Before you install anything that guards your systems, [check that the copy
+is genuine](docs/verify.md).
+
+**The easy way:** run `marshal-ai` in your agent's folder and press Enter
+three times. It checks the project, suggests rules, tests them, and prints
+the lines that connect your agent:
+
+```python
+from marshal_ai import load_project
+marshal = load_project()
+marshal.run_tool("chat-1", send_email, "send_email", {"to": "ann@example.com"})
+```
+
+Something wrong? `marshal-ai stop` refuses everything to every agent that
+uses these settings, until `marshal-ai resume`.
+
+**Or step by step:**
+
+**1. Find out what is already wrong.** Reads your project on your own
+machine, sends nothing anywhere, and explains each problem and its fix in
+plain language. → [Guide](docs/scan.md)
+
+```bash
+marshal-ai scan .
+```
+
+**2. Put rules around your agent.** Answer a few questions about what each
+tool does. Marshal writes a commented policy file, attacks it with known
+techniques, and prints the code that uses it. → [Guide](docs/policy-files.md)
+
+```bash
+marshal-ai init policies.yaml
+```
+
+**3. Keep watch.** Finds attacks that take several steps to see, across your
+agents, cloud accounts, code host and servers, and can stop an agent until a
+person releases it.
+→ [Guide](docs/detect-and-contain.md)
+
+```bash
+marshal-ai defend agents=audit.db aws=cloudtrail/ onprem=/var/log/auth.log    # look only
+marshal-ai defend audit.db --quarantine quarantine.db --contain high    # and stop it
+```
+
+**Using an AI coding tool?** Ask it to add Marshal, using
+[these steps](skills/add-marshal/SKILL.md). The rules stay your decision. See
+[what to check afterwards](docs/ai-assistants.md).
+
+## What it looks like in code
+
+```python
+from marshal_ai import Principal, SQLiteAuditSink, SQLiteState, ToolGuard, load_policies
+
+log = SQLiteAuditSink("audit.db")
+policies = load_policies("policies.yaml", audit_sink=log, state=SQLiteState("marshal-state.db"))
+send = ToolGuard(send_email, policy=policies.tool_policy, tool_name="send_email", audit_sink=log)
+
+send.call(Principal("chat-1"), {"to": "ann@shop.example", "body": "..."}, risk_tier="tool:send_email")
+# runs, asks a person, or raises ToolCallDenied. All three are recorded.
+```
+
+Already using a framework? There are native hooks for LangChain, the Claude
+Agent SDK, OpenAI Agents SDK, Google ADK, Pydantic AI, CrewAI, Microsoft
+Agent Framework, LiteLLM, MCP and A2A. → [Guide](docs/frameworks.md)
+
+Not using Python? There are [clients](clients/) for TypeScript, Go, Rust, C
+and C++, and a plain HTTP service for everything else.
+
+**Any language, no code changes.** `marshal-ai gateway mcp -- <your MCP server>`
+puts your rules in front of an agent's tools; `marshal-ai gateway models` does
+the same for OpenAI, Anthropic and Gemini calls. An agent that can reach those
+services another way can bypass it. → [Guide](docs/gateway.md)
+
+Not ready to block anything? `mode="shadow"` on any guard records what it
+would have done and changes nothing.
+
+## What it protects against
+
+| Attack or accident | What Marshal does | Guide |
+|---|---|---|
+| Hidden instructions make an agent leak data | Tracks when one conversation has read outsiders' text and private data, and holds the call that would send it out | [Tools](docs/tools.md) |
+| A key or personal data in a tool call, a tool's result or a prompt | Refuses it or blanks it out | [Tools](docs/tools.md) |
+| An agent does something irreversible | A person approves that exact call, once | [Tools](docs/tools.md) |
+| A tool server changes what its tools do after you approved it | Pins the definition and refuses the changed one | [Tools](docs/tools.md) |
+| An agent shows someone a document they may not see | Checks the person it works for, inside your vector store's own query | [Documents](docs/retrieval.md) |
+| Loops and runaway bills | Rate limits, loop breakers and budgets; across machines with Redis | [Models](docs/models.md) |
+| Data processed in the wrong country, or kept too long | Routes by jurisdiction and retention terms, or refuses | [Models](docs/models.md) |
+| A hijacked agent keeps trying | Detects the pattern and, if you turn it on, stops the agent | [Detect](docs/detect-and-contain.md) |
+| Someone breaks into a cloud account or server | Reads the logs and alerts you export from AWS, Azure, Google, Oracle and Alibaba Cloud, GitHub and Linux, and tells you what to do first | [Detect](docs/detect-and-contain.md) |
+| A Terraform change opens a hole in your cloud | Explains the risky parts of the plan before you apply it | [Terraform](docs/terraform.md) |
+| Your privacy and AI rules exist only on paper | Checks purpose, consent, children's data, country and your declared AI use when an agent acts, with starting points for EU GDPR, India's DPDP Act and the EU AI Act. Not legal advice | [Privacy laws and the EU AI Act](docs/privacy-laws.md) |
+| Company, team and country rules contradict each other | Applies every rule that covers the call; the strictest answer wins, and an exception has a name and an end date | [Layers](docs/layers.md) |
+| Software with known holes, or a retired Python or Node | Checks a computer, lock files or a container's parts list | [Installed software](docs/machine.md) |
+| An agent has to be stopped right now | `marshal-ai stop`, recorded with who and why | [Operations](docs/operations.md#stop-everything) |
+| Someone edits the log afterwards | Hash-chained trail, with anchors you keep elsewhere | [Audit](docs/audit-and-compliance.md) |
+| A rule change reopens a hole | Replays known attacks and last week's traffic against the new rules | [Policy files](docs/policy-files.md) |
+
+Also: [running agents in production](docs/operations.md) (health, alerts, a
+kill switch) and [extending Marshal](docs/extending.md) with your own rules.
+
+## What it doesn't do
+
+Knowing this matters as much as the table above.
+
+- It governs what passes through it. A tool you call directly, without a
+  guard, is not protected.
+- It doesn't recognise malicious instructions written in plain language. It
+  limits what an agent that fell for them can do.
+- It doesn't replace your firewall, antivirus, identity provider, backups or
+  dependency scanner, and it doesn't log in to your cloud accounts.
+- Detection runs when you schedule it, and no tool catches everything.
+
+[`SECURITY.md`](./SECURITY.md) has the full threat model, what each defence
+is tested against, and every known limit.
+
+## Good to know
+
+- **Nothing to trust but the code.** The core has no dependencies and no
+  telemetry, and contacts only what you configure, such as your alert
+  webhook. It fails closed: if a rule crashes, the answer is no.
+- **Python 3.12 to 3.15.** Integrations are optional extras, e.g.
+  `marshal-ai[mcp,openai]`, or `all`. The `chroma` and `weaviate` extras are
+  empty on Python 3.15, where their dependencies have no builds yet. CrewAI
+  (1.9.1 or later) has no extra because it pins older `mcp` and `openai`
+  versions, so give it its own environment.
+- **Status: alpha.** Well tested, but the API can still change between
+  versions, and it has had no independent security audit.
+- The package imports as `marshal_ai`, because `marshal` is a module in
+  Python itself.
+
+Every feature has a runnable script in [`examples/`](examples/).
+[`DESIGN_DECISIONS.md`](./DESIGN_DECISIONS.md) explains why it is built this
+way, and [`ideas.md`](./ideas.md) lists what is next. Found a hole? Please
+[report it privately](./SECURITY.md#reporting-a-vulnerability).
+
+To work on Marshal: `uv sync --locked --extra dev`, then `uv run pytest`.
+
+## License
+
+MIT
+
+<!-- file: skills/add-marshal/SKILL.md -->
+
+---
+name: add-marshal
+description: Add Marshal (marshal-ai) to a project that runs an AI agent, or change its rules. Use when someone asks to guard, govern or secure an agent's tools or model calls with Marshal, to add approvals, limits or an audit trail with it, or to edit policies.yaml or marshal.yaml.
+---
+
+# Add Marshal to an agent
+
+Marshal checks each thing an agent does before it happens: allow, ask a
+person, or refuse. Your job is the wiring. **The rules are the person's
+decision.**
+
+## What you may not do on your own
+
+Do not do any of these unless the person asks for that exact change, after you
+have told them what it opens up:
+
+- loosen a rule: a higher limit, a new allowed website, `allow_all`, `allow`
+  where it said `require_approval` or `deny`, a removed wrapper, a changed
+  tool description;
+- add an exception, or write a name in `approved_by`;
+- turn on shadow mode (`mode="shadow"`);
+- change who approves, use `AutoApprove`, or answer an approval prompt;
+- remove or bypass a guard, or edit a test, to make something pass;
+- release a stopped agent (`marshal-ai resume`), or edit or delete the audit
+  trail, state or quarantine files.
+
+If a call is refused and the person did not expect it, show them the reason
+and the `explain` output. Let them choose. Making a rule stricter is fine, but
+say so.
+
+## 1. Look
+
+Read the code. Find the framework, every tool the agent can call, every model
+call, and any rules that exist (`marshal.yaml`, `policies.yaml`, `layers:`).
+Existing rules: change them, never replace them.
+
+Install (Python 3.12 or newer), and add it to the project's dependencies:
+
+```bash
+pip install "marshal-ai[config] @ git+https://github.com/Aryan-Madaan/marshal"
+marshal-ai scan .
+```
+
+`scan` only reads. Tell the person what it finds.
+
+## 2. Ask
+
+Give each tool one or more of these words. Use the exact name the framework
+sends (usually the function name).
+
+| Word | The tool |
+|---|---|
+| `reads_private` | reads your own data: customers, staff, your database |
+| `reads_outside` | reads what outsiders can write: web pages, email, tickets |
+| `sends_out` | sends something out: email, web requests, posts |
+| `changes_things` | changes things, and it can be undone |
+| `irreversible` | cannot be undone: delete, pay, refund |
+| `none` | none of these |
+| `unsure` | you cannot tell; a person approves every use |
+
+Read what the tool's code does, not only its name. Then show the person a
+table of tool, words and "asks a person?", and ask:
+
+- Is each row right? Ask about every tool you cannot judge from the code.
+- Which websites may tools contact? None means every web address is refused.
+- Who approves held calls, and where do they see them?
+- Do other rules apply: company, country, team, one agent? (see "Which rules
+  apply")
+
+## 3. Write the rules
+
+Name every tool. A tool that is not listed is refused.
+
+```bash
+marshal-ai init policies.yaml --tool search_help=none --tool query_crm=reads_private --tool send_email=sends_out --tool refund=irreversible --allow-host "*.yourcompany.example"
+```
+
+`init` writes only a new file, and prints wiring code for another setup: use
+section 4 instead. With no `marshal.yaml` yet, write this one,
+with the same tools:
+
+```yaml
+# marshal.yaml
+version: 1
+policy: policies.yaml
+trails: {app: audit.db}
+quarantine: quarantine.db
+tools:
+  search_help: [none]
+  query_crm: [reads_private]
+  send_email: [sends_out]
+  refund: [irreversible]
+```
+
+With `marshal.yaml`, each tool's risk tier is `tool:<name>`. Rules you write
+by hand must use those tier names under `tiers:`.
+
+For editor completion and checks, save the schema and add the first line:
+
+```bash
+marshal-ai schema > policy.schema.json
+```
+
+```text
+# yaml-language-server: $schema=./policy.schema.json
+```
+
+(`marshal-ai schema settings` is the one for `marshal.yaml`.)
+
+Add `audit.db*`, `marshal-state.db*` and `quarantine.db*` to `.gitignore`.
+Commit the rules.
+
+## 4. Connect
+
+Load once at start. Use one `conversation_id` for a whole conversation, since
+limits and "what has this conversation read" are counted per conversation.
+Run the app from the folder with `marshal.yaml`, or pass its full path.
+
+Your own loop, or a framework not listed below: call every tool through
+`run_tool`, and nowhere else. `marshal-ai` tool names must match the second
+argument.
+
+```python
+from marshal_ai import ToolCallDenied, load_project
+
+marshal = load_project(agent="support-bot")
+
+def run_one(conversation_id, function, name, arguments):
+    try:
+        return marshal.run_tool(conversation_id, function, name, arguments)
+    except ToolCallDenied as refused:
+        return f"Refused: {refused.reason}"   # give this back to the model
+```
+
+For a framework, make one `ToolGovernor`, once, and hand it to the adapter.
+Copy this as it is, into its own file such as `marshal_setup.py`. The app says
+who is calling before each conversation. Leaving out `default_risk_tier` lets
+an unlisted tool run under some rules.
+
+```python
+# marshal_setup.py
+from contextvars import ContextVar
+from pathlib import Path
+
+from marshal_ai import Principal, load_project
+from marshal_ai.integrations import ToolGovernor
+
+marshal = load_project(Path(__file__).with_name("marshal.yaml"), agent="support-bot")
+
+# Your app sets this for each request, from its own login. Unset: refused.
+caller: ContextVar[Principal] = ContextVar("caller")
+
+governor = ToolGovernor(
+    policy=marshal.tool_policy,
+    principal=caller.get,
+    risk_tiers=marshal.risk_tiers,
+    default_risk_tier="unlisted",   # a tool not in marshal.yaml is refused
+    audit_sink=marshal.audit_sink,
+    approval_handler=marshal.approval_handler,
+    policy_version=marshal.policies.version,
+)
+
+def start_conversation(conversation_id, person=None):
+    caller.set(Principal(f"{marshal.agent}/{conversation_id}", marshal.attributes, person))
+```
+
+Call `start_conversation` before each run. Add the framework's extra to the
+install, for example `marshal-ai[config,openai-agents]` or
+`marshal-ai[config,langchain]`.
+
+OpenAI Agents SDK (call once, after all agents and tools are built):
+
+```python
+from marshal_ai.integrations.openai_agents import (
+    govern_tools, marshal_tool_guardrail, marshal_tool_output_guardrail,
+)
+
+govern_tools(agent, marshal_tool_guardrail(governor), marshal_tool_output_guardrail(governor))
+```
+
+LangChain v1 and LangGraph agents made with `create_agent`:
+
+```python
+from langchain.agents import create_agent
+from marshal_ai.integrations.langchain import MarshalToolMiddleware
+
+agent = create_agent(model, tools, middleware=[MarshalToolMiddleware(governor)])
+```
+
+A hand-built LangGraph `StateGraph` or `ToolNode` does not use middleware.
+Call each tool through `run_tool` inside it.
+
+Claude Agent SDK, Google ADK, Pydantic AI, CrewAI, Microsoft Agent Framework,
+A2A, LiteLLM: the lines are in
+[docs/frameworks.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/frameworks.md).
+Use the `governor` above where it builds a `ToolGovernor`. Agents not in
+Python: `marshal-ai serve`, same page.
+
+Limits of the hooks. Tools that run at the model provider (web search and the
+like) never pass through them. A tool you call yourself, without the
+framework, is not checked: use `run_tool` there.
+
+## Which rules apply
+
+For the person the agent works for, `run_tool` takes
+`on_behalf_of=Principal("ann", {"region:eu"})`, and `start_conversation` takes
+the same as `person`. For the agent, `load_project` takes
+`attributes=["team:payments"]`. `run_tool` also takes
+`context={"jurisdiction": "EU"}`. Take all of these from the app's own login
+and records. **Never from the model, a prompt or tool output.** The framework
+adapters pass no jurisdiction, so a jurisdiction rule always applies there.
+
+Rules for several owners go in `layers:`. Every layer that applies must
+agree, and the strictest wins. A fact Marshal does not know counts as
+covered. No layer applies: refused. The only way to loosen one is a named,
+expiring exception, which is the person's to write. Details:
+[docs/layers.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/layers.md).
+GDPR, DPDP and the EU AI Act have their own sections; do not fill them in
+from guesses, and never say the project is now compliant:
+[docs/privacy-laws.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/privacy-laws.md).
+
+## 5. Check
+
+```bash
+marshal-ai redteam < /dev/null
+marshal-ai explain refund --agent support-bot
+```
+
+`redteam` must say PASS. Run `explain` for every tool, with the same agent
+name, attributes and jurisdiction the app uses, and compare with the table the
+person agreed to.
+
+Then add a test to the project that proves a guarded tool does not run, and
+run the project's own tests. A held call prompts on the terminal by default:
+in tests pass a handler that declines, and run with `< /dev/null`.
+
+```python
+from marshal_ai import ToolCallDenied, load_project
+from marshal_ai.approvals import ApprovalHandler
+
+class Decline(ApprovalHandler):
+    def request_approval(self, request, redacted_arguments):
+        return False
+
+marshal = load_project(agent="support-bot", approval_handler=Decline())
+ran = []
+try:
+    marshal.run_tool("test-1", lambda **kwargs: ran.append(kwargs), "refund", {"order": "A-1"})
+except ToolCallDenied:
+    pass
+assert not ran
+```
+
+That tests the rules. Also prove the framework is wired: drive one refused
+call through the agent with the framework's own fake model, or check that
+every tool carries the guard (OpenAI Agents SDK: each tool has
+`tool_input_guardrails`). And search the code: no tool may still be called
+around the guard.
+
+To see what was recorded:
+`SQLiteAuditSink("audit.db").tail(20)` (from `marshal_ai`). The `tail` command
+reads `.jsonl` logs only.
+
+The default approval prompt reads the terminal. A server needs a queue a
+person answers (`marshal_ai.approvals`,
+[docs/tools.md](https://github.com/Aryan-Madaan/marshal/blob/master/docs/tools.md)).
+Ask which.
+
+## 6. Report
+
+Say: what you installed and changed; each tool, its words and what happens to
+it; what `redteam`, `explain` and the tests printed; what is not covered
+(tools you could not reach, provider tools, no approver yet); and how to stop
+every agent at once:
+
+```bash
+marshal-ai stop --reason "something is wrong"
+marshal-ai resume
+```
+
+The person runs these. You do not run `resume`.
+
+## Common mistakes
+
+- `import marshal` is a Python built-in. Write `from marshal_ai import ...`.
+- Wrapping a tool but still calling the bare function somewhere.
+- A tool's name in `marshal.yaml` differs from what the framework sends.
+- `egress`, `rate_limit` and the like go in `wrappers`, not `base`.
+- A file with `layers:` has no rules of its own.
+
+<!-- file: docs/ai-assistants.md -->
+
+# Using an AI coding tool with Marshal
+
+Your AI tool can do the wiring. The rules stay your decision.
+
+[← Back to the README](../README.md)
+
+## Give it the instructions
+
+The instructions are one file:
+[skills/add-marshal/SKILL.md](../skills/add-marshal/SKILL.md). Read it first:
+your tool will follow what it says.
+
+Put a copy where your tool looks, in your own project. Claude Code reads
+`.claude/skills`. Codex and Gemini CLI read `.agents/skills`. GitHub Copilot
+reads either.
+
+```bash
+mkdir -p .claude/skills/add-marshal
+curl -fsSL https://raw.githubusercontent.com/Aryan-Madaan/marshal/master/skills/add-marshal/SKILL.md -o .claude/skills/add-marshal/SKILL.md
+```
+
+For Codex or Gemini CLI, use `.agents/skills/add-marshal` in both lines. With
+any other tool, add the file to the chat and say "follow this".
+
+## Ask
+
+- "Add Marshal to this project."
+- "Add Marshal. Anything that sends email or spends money must ask me."
+- "Add a rule: the new `close_account` tool always needs a person."
+- "Why was the refund refused? Do not change any rules."
+- "We have EU customers. Show me which rules apply to a call from one."
+
+## Check what it did
+
+1. **Read the rules diff yourself.** `policies.yaml` and `marshal.yaml` are
+   short. Check each tool's line says what the tool really does.
+2. Look for `allow_all`, `exceptions`, `exceptions_allowed`,
+   `mode="shadow"` and `AutoApprove`. None should be there unless you asked.
+3. Run the attack test and ask what applies to your riskiest tool:
+
+```bash
+marshal-ai redteam
+marshal-ai explain refund
+```
+
+4. Search your code for each tool name. No tool may be called around the
+   guard.
+5. Check no test was removed or weakened.
+6. Decide who says yes to held calls. By default the question appears in the
+   terminal.
+
+Put the rules files behind code review (on GitHub, `CODEOWNERS`), so a change
+to them needs a person, whoever or whatever wrote it. An instruction to an AI
+tool is a request, not a lock.
+
+## Help your editor check the rules
+
+```bash
+marshal-ai schema > policy.schema.json
+marshal-ai schema settings > marshal.schema.json
+```
+
+Then make this the first line of `policies.yaml` (and the same with
+`marshal.schema.json` in `marshal.yaml`):
+
+```text
+# yaml-language-server: $schema=./policy.schema.json
+```
+
+Editors with a YAML language server then complete names and mark typos. The
+schema is only a help. `marshal-ai` checks the file again when it loads it,
+and some things only it can check. Make the schema again after an upgrade.
+
+For tools that read documentation from the web, there are
+[llms.txt](../landing/llms.txt) and [llms-full.txt](../landing/llms-full.txt).
+
+Working on Marshal itself? The instructions are in
+[AGENTS.md](../AGENTS.md).
+
+<!-- workflow-commands: delete this section if the commands are not released -->
+## Commands with JSON output (being built)
+
+`marshal-ai map`, `review`, `export` and `ui` are not in every version yet.
+`marshal-ai --help` shows whether yours has them. Where they exist, `--json`
+gives an AI tool one document to read. A fix that `review` suggests is still a
+rules change, so a person decides.
+<!-- /workflow-commands -->
+
+<!-- file: docs/policy-files.md -->
+
+# Policy files
+
+Rules in a file you can read, review and test, instead of in code.
+
+[← Back to the README](../README.md)
+
+## No security team? Start here
+
+`init` asks what each of your agent's tools does, in plain words, and writes
+a commented policy file from your answers.
+
+```bash
+marshal-ai init policies.yaml          # asks a few questions
+# or, in a script:
+marshal-ai init policies.yaml --tool send_email=sends_out --tool fetch_url=reads_outside \
+    --tool query_crm=reads_private --tool refund=irreversible --allow-host "*.ourco.example"
+```
+
+What you get:
+
+- Anything irreversible needs a person's yes. A tool you didn't list is
+  refused.
+- One conversation can't read outsiders' text and your private data and then
+  send something out without a person agreeing.
+- Passwords, keys and hidden text are refused on the way in and blanked out
+  on the way back.
+- Loops, floods and broken tools are stopped.
+
+It then replays known attacks against the file, tells you which ones it
+stops, and prints the Python to use it with, plus a command to check the
+file again in CI. It doesn't check who an email goes to, and it doesn't cap
+your AI provider's bill.
+
+Different rules for teams, countries or agents? See
+[layers](layers.md).
+
+## The format
+
+Keep governance rules in a reviewable, diffable file instead of
+application code. YAML needs the optional extra (`marshal-ai[config]`); JSON works with no extra dependency.
+
+```yaml
+# policies.yaml
+version: 1
+tool_policy:
+  base: {type: risk_tier, tiers: {low: allow, medium: require_approval, high: deny}}
+  wrappers:
+    - {type: rate_limit, max_calls: 100, window_seconds: 60}
+    - type: jurisdictional_risk_tier
+      overrides_by_jurisdiction: {EU: {employment_decision: require_approval}}
+model_policy:
+  base:
+    type: allowlist
+    routes:
+      default-chat-model:
+        - {model: gpt-fast}
+        - {model: eu-hosted, requires_attribute: "region:eu"}
+  wrappers:
+    - {type: budget, pricing: {gpt-fast: [0.5, 1.5], eu-hosted: [0.8, 2.0]}, limit_usd: 5.0}
+```
+
+```python
+from marshal_ai import ModelGuard, ToolGuard, load_policies
+
+policies = load_policies("policies.yaml")  # or .json, or an already-parsed dict
+tool_guard = ToolGuard(tool=my_tool, policy=policies.tool_policy, audit_sink=sink)
+model_guard = ModelGuard(policy=policies.model_policy, audit_sink=sink)
+```
+
+Each surface (`retrieval_policy`/`tool_policy`/`model_policy`) is a
+`base` policy plus an ordered `wrappers` list. The first wrapper wraps
+`base` directly, and each later one wraps the result, the same nesting
+you'd write by hand. A surface absent from the file comes back as `None`,
+leaving that guard's own default. Every built policy is an ordinary
+object, so anything that needs a real Python callable rather than data
+(a custom `SensitiveDataScanner`, an audit sink for `sensitive_data`
+findings, an `ApprovalHandler`) is composed around it in code. Register
+your own policy types with `register_builder`.
+
+It fails closed: an unknown key or type, a mistyped or missing param, a
+wrapper in the base slot, an unreadable file, or invalid YAML/JSON all
+raise `PolicyConfigError` naming the exact path (e.g.
+`model_policy.wrappers[1]: unknown type 'residencyy'`). There is never a
+silent fallback to an allow-all policy or a partially loaded result.
+YAML is parsed with `yaml.safe_load` only. See `marshal_ai/config.py`'s
+docstring for every supported type and param, and run `python
+examples/policy_as_config_example.py` for retrieval, tool, and model
+policies loaded from `examples/policies.yaml` into one shared audit trail.
+
+## Try a change on last week's traffic
+
+Before you ship a policy change, see what it would have done to calls you
+already recorded. Nothing is executed.
+
+```bash
+marshal-ai replay audit.db policies.yaml --since-hours 168 \
+    --fail-on newly_allowed,approval_dropped,needs_context
+```
+
+```python
+from marshal_ai import load_policies, render_replay_markdown
+from marshal_ai.replay import replay
+
+report = replay(sink, lambda clock: load_policies("policies.yaml", clock=clock))
+print(render_replay_markdown(report))
+```
+
+Replay runs on the trail's own clock, so rate limits, budgets and breakers
+behave as they would have. A trail holds redacted arguments and no request
+context, so decisions that depend on those may differ from reality; the
+report says how many were affected.
+
+## Attack your own rules in CI
+
+```bash
+marshal-ai redteam policies.yaml --send-external send_email --read-untrusted fetch_url \
+    --read-private read_hr_record --destructive delete_account
+```
+
+Replays known attack patterns against the file and exits with an error if
+one gets through. A scenario you didn't configure is reported as not
+applicable, never as passed.
+
+## Shadow mode
+
+Every guard — `RetrievalGuard`, `ToolGuard`, `ModelGuard` — takes an
+optional `mode: Literal["enforce", "shadow"] = "enforce"`. `"enforce"` is
+today's behavior, unchanged. `"shadow"` computes and audits the exact
+same policy decision but never acts on it: `RetrievalGuard` returns every
+document unfiltered and unredacted; `ToolGuard` never raises
+`ToolCallDenied` and never prompts for approval, always calling the
+wrapped tool; `ModelGuard.resolve()` never raises, returning a sensible
+model (the policy's own governed fallback, or the logical name itself)
+even when the real policy would have denied. Every entry a shadow-mode
+guard writes sets `shadow=True` and still records what *would* have
+happened — which document IDs would have been denied, which argument
+fields would have been redacted, whether a call would have required
+approval — so `sink.query(denied_only=True)` and `python -m
+marshal_ai.cli tail --denied-only` show you exactly what enforcement
+would start blocking, before you turn it on.
+
+```python
+guard = ToolGuard(tool=my_tool, policy=my_policy, mode="shadow")
+guard.call(alice, {...}, risk_tier="high")  # never raises, tool actually runs
+for entry in guard.audit_log.tail(5):
+    print(entry.shadow, entry.outcome)  # True, "deny" — what WOULD have happened
+```
+
+This is the adoption on-ramp: wire Marshal into a production system in
+shadow mode with zero risk of breaking anything, watch the audit trail
+build up real signal about what your policies would actually do, then
+flip `mode="enforce"` once you trust it. Note the one place shadow status
+matters downstream: `marshal_ai.reports` (below) reads the same `shadow`
+flag to keep would-have-denied decisions out of a compliance document's
+real enforcement figures — a shadow "deny" never actually blocked
+anything, so it must never be counted as though it did.
+
+Run `python examples/shadow_mode_example.py` for all three guards, side
+by side, in both modes.
+
+<!-- file: docs/layers.md -->
+
+# Company, team and country rules together
+
+One rules file per owner, all in force at once, and a command that says
+which ones apply to a call.
+
+[← Back to the README](../README.md) · [Policy files](policy-files.md)
+
+```yaml
+# policies.yaml
+version: 1
+layers:
+  - name: company
+    file: company.yaml                     # everyone, always
+  - name: eu
+    file: eu.yaml
+    applies_to: {jurisdictions: [EU]}
+  - name: payments
+    file: payments.yaml
+    applies_to: {agents: [refund-bot]}
+    exceptions_allowed: true
+```
+
+`load_policies("policies.yaml")` reads it like any rules file, so your
+guards, `serve`, `replay`, `redteam` and `marshal.yaml` need no change. Each
+layer is an ordinary [policy file](policy-files.md) in the same folder or
+below it. A working set is in [examples/layered](../examples/layered).
+
+## Which rules apply
+
+| `applies_to` | The layer is for |
+|---|---|
+| left out | every call |
+| `agents: [support]` | that agent and its conversations (`support/chat-1`), also when another agent works for it |
+| `attributes: ["region:eu"]` | an agent, or the person it works for, with that attribute |
+| `jurisdictions: [EU]` | calls made with `context={"jurisdiction": "EU"}` |
+| `tools: [wire_transfer]` | that tool (only for layers that hold nothing but tool rules) |
+
+Several names in one list: any of them is enough. Several lists: all must match.
+
+**If Marshal doesn't know, the rules apply.** An EU layer is skipped only
+when the call says it is somewhere else. For `region:eu`, that means some
+other `region:` attribute is present. Document searches and reports of model
+usage carry no jurisdiction, so a jurisdiction layer always counts there.
+
+**If no layer applies, the call is refused.** Keep one layer without
+`applies_to`.
+
+A jurisdiction is compared as written, ignoring case: `Germany` doesn't match
+`EU`. Decide on one list of names, and take the value from your own records,
+never from the model. Through `serve` it is the client's word.
+
+## Which answer wins
+
+The strictest: refuse, then ask a person, then allow. Order makes no
+difference, and a team's layer can't loosen the company's. For models, the
+first one every layer accepts is used.
+
+So write a narrow layer to say only what it cares about, and let it allow the
+rest: `default: allow` in `risk_tier`, or `{type: allow_all}`.
+
+Each layer keeps its own counts. A limit of 5 in one and 100 in another are
+both enforced.
+
+## Exceptions
+
+The only way to loosen a rule:
+
+```yaml
+exceptions:
+  - id: refund-backlog
+    layer: payments            # must say exceptions_allowed: true
+    agent: refund-bot
+    tool: issue_refund
+    outcome: require_approval  # or allow
+    approved_by: head of payments
+    reason: January backlog
+    expires: 2027-01-31        # end of that day UTC; at most 366 days away
+```
+
+An exception changes the answer of that layer's `base` rule, for one agent
+and one tool. That layer's limits, secret checks and website rules stay on,
+and so does every other layer. It ends by itself, also in a running program.
+Each use is named in the audit trail.
+
+`approved_by` records what the file says. It proves nothing by itself, so
+require a review from the layer's owner before the file can change (on
+GitHub: `CODEOWNERS` and a protected branch).
+
+To approve a number of calls without changing a file, use a
+[grant](tools.md).
+
+## Ask what applies
+
+```bash
+marshal-ai explain issue_refund --agent refund-bot --tier high --jurisdiction US
+```
+
+```
+Asks a person: refund-bot using issue_refund
+
+  company: asks a person. risk tier 'high' maps to 'require_approval'
+    applies: applies to everyone
+  eu: doesn't apply, only for EU
+  payments: asks a person. exception 'refund-backlog' agreed by 'head of payments' instead of deny (risk tier 'high' maps to 'deny')
+    applies: this agent
+```
+
+With a `marshal.yaml`, it finds the rules file, the tool's tier and any
+emergency stop itself. Add `--attribute`, `--person-attribute` or `--model`
+as needed. Nothing is run, counted or recorded.
+
+In the audit trail, a refusal names the layer that refused, an approval
+request names the layers that asked, and an allowed call names every layer
+that agreed. `policy_version` changes when any layer's file changes.
+
+## In your code
+
+```python
+marshal = load_project(agent="refund-bot", attributes=["team:payments"])
+marshal.run_tool(
+    "chat-1", issue_refund, "issue_refund", {"order": "A-7"},
+    on_behalf_of=Principal("ann", {"region:eu"}),   # from your login
+    context={"jurisdiction": "EU"},                 # from your records
+)
+```
+
+To add a kind of rule, write a policy class and `register_builder` it
+([extending](extending.md)); it then works in any layer.
+
+<!-- file: docs/frameworks.md -->
+
+# Frameworks and other languages
+
+Add Marshal to an agent you already have.
+
+[← Back to the README](../README.md)
+
+## One line for every model call
+
+```python
+import marshal_ai.integrations as marshal_integrations
+from marshal_ai import AllowlistModelPolicy, ModelCandidate, ModelGuard, Principal
+
+guard = ModelGuard(policy=AllowlistModelPolicy({"gpt-4o": [ModelCandidate("gpt-4o-mini")]}))
+marshal_integrations.enable(guard, Principal(id="service-account"))
+
+# anything below this line — including code inside LangChain, LangGraph,
+# CrewAI, AutoGen, or an ADK LlmAgent — is now governed, with zero changes
+# to that code:
+import openai
+openai.OpenAI().chat.completions.create(model="gpt-4o", messages=[...])
+# ^ actually calls "gpt-4o-mini"; usage/latency/success auto-reported to
+# `guard` from the real response; a request for an unrouted model raises
+# ModelCallDenied *before* any network call happens.
+```
+
+Run `python examples/framework_integration_example.py` for the OpenAI/
+Anthropic case, or `python examples/adk_gemini_example.py` specifically
+for Google ADK's default model path (both denial-path-only, so they run
+with no API key).
+
+Covers every public method of the OpenAI, Anthropic and Google GenAI SDKs,
+sync and async. Calls that name a model (chat, Responses, completions,
+embeddings, images, audio, moderations, video, messages, content generation,
+caches, token counting) are checked against your allowlist. Reading,
+cancelling and deleting your own resources is left alone. Everything else,
+including batches, files, uploads, fine-tuning and realtime sessions, raises
+`ModelCallDenied` unless you name it in
+`allow_ungoverned={"openai.files.create"}`, and each use is audited.
+`patched_methods()` lists what is governed so you can assert coverage at
+startup. Not covered: your own HTTP calls, and methods your code saved in a
+variable before `enable()` ran. Two more options:
+`hosted_tools={"web_search"}` refuses any request that enables another
+provider-executed tool, since no client-side wrapper can see those run,
+and `egress_allowlist=` audits links in model output (see
+`examples/hosted_tools_example.py`). Patches are applied by exact method
+reference, resolved when `enable()` runs
+— not the framework's code, which is what makes this work underneath any
+framework built on any of the three without per-framework adapters. For
+ADK specifically: `LlmAgent` calls Gemini through `google-genai`'s
+`Models.generate_content` by default (not LiteLLM, not the openai/
+anthropic clients — checked against ADK's own source, not assumed), and
+`LiteLlm(model="openai/...")` goes through the `openai` client, so it is
+covered; `LiteLlm(model="anthropic/...")` uses LiteLLM's own HTTP client and
+is not covered. `disable_all()` restores the
+originals. The known cost, stated plainly: this breaks silently on a
+breaking SDK change to those exact classes/methods (it'll raise clearly
+at `enable()` time, not patch nothing silently — but it will need
+updating when that happens). This surface only covers *model*
+routing/budget, deliberately — tool-call execution happens inside each
+framework's own dispatch code at a different layer with no equivalent
+single choke point; use `ToolGuard` directly around your tool functions
+for that surface — or, for the frameworks below, use their native hooks.
+
+## Native framework hooks
+
+One `ToolGovernor` (policy, risk tiers, approvals, audit sink) enforced
+through each framework's own official extension point:
+
+```python
+from marshal_ai import Principal, RiskTierPolicy
+from marshal_ai.integrations import ToolGovernor
+
+governor = ToolGovernor(
+    policy=RiskTierPolicy({"low": "allow", "medium": "require_approval", "high": "deny"}),
+    principal=Principal("support-agent", on_behalf_of=Principal("alice")),
+    risk_tiers={"lookup_order": "low", "issue_refund": "medium", "delete_account": "high"},
+)
+
+# LangChain v1 / LangGraph
+from marshal_ai.integrations.langchain import MarshalToolMiddleware
+agent = create_agent(model, tools, middleware=[MarshalToolMiddleware(governor)])
+
+# Claude Agent SDK (built-in and MCP tools alike)
+from marshal_ai.integrations.claude_agent_sdk import marshal_hooks
+options = ClaudeAgentOptions(hooks=marshal_hooks(governor))
+
+# Google ADK (every agent the runner executes)
+from marshal_ai.integrations.adk import MarshalPlugin
+runner = Runner(agent=root_agent, app_name="app", session_service=svc, plugins=[MarshalPlugin(governor)])
+
+# OpenAI Agents SDK
+from marshal_ai.integrations.openai_agents import govern_tools, marshal_tool_guardrail
+govern_tools(agent, marshal_tool_guardrail(governor))
+
+# Pydantic AI (wrap any toolset)
+from marshal_ai.integrations.pydantic_ai import MarshalToolset
+agent = Agent(model, toolsets=[MarshalToolset(toolset, governor)])
+
+# CrewAI (every tool call in every crew)
+from marshal_ai.integrations.crewai import enable_crewai
+enable_crewai(governor)
+
+# Microsoft Agent Framework (function middleware)
+from marshal_ai.integrations.agent_framework import MarshalFunctionMiddleware
+agent = ChatAgent(chat_client=client, tools=tools, middleware=[MarshalFunctionMiddleware(governor)])
+
+# A2A: what your agent sends to *other* agents
+from marshal_ai.integrations.a2a import MarshalA2AInterceptor
+a2a_client.add_interceptor(MarshalA2AInterceptor(governor))   # governed as "a2a:<agent name>"
+```
+
+`govern_tools` also covers MCP servers, handoffs and `as_tool()` agents. Call
+it after your agents are fully built.
+
+A refused call never runs. Where the framework allows it, the model gets
+the reason back as the tool's result, so the agent can recover instead of
+crashing. Through the Claude Agent SDK, an allowed call returns no
+decision, so the SDK's own permission prompts still apply. For the
+LiteLLM proxy, `marshal_ai.integrations.litellm.MarshalGuardrail` governs
+model routing and the proxy's MCP gateway in one guardrail. Run
+`python examples/framework_hooks_example.py` (offline, including a real
+LangChain agent run).
+
+## Agents that aren't written in Python
+
+`serve` runs a small HTTP service, so an agent in TypeScript or Go, or a
+gateway, gets the same decisions, limits, quarantine and audit trail. It
+decides and records. It never runs a tool or forwards a model call.
+
+```bash
+marshal-ai serve-token        # a token for the client, and its digest for the config
+```
+
+```yaml
+# service.yaml
+clients:
+  support-gateway:
+    token_sha256: "<digest>"
+    agent_prefix: "support/"
+    attributes: [role:support]
+default_tier: high
+tool_tiers: {search_kb: low, issue_refund: medium}
+context_keys: [jurisdiction]
+```
+
+```bash
+marshal-ai serve policies.yaml --clients service.yaml --audit audit.db \
+    --state state.db --approvals approvals.db --quarantine quarantine.db
+
+curl -s http://127.0.0.1:8787/v1/tools/authorize -H "Authorization: Bearer $MARSHAL_TOKEN" \
+    -d '{"principal": "support/session-1", "tool": "issue_refund", "arguments": {"order": "42"}}'
+```
+
+**Go ahead only on `"decision": "allow"`.** Treat anything else, including
+an error or a timeout, as no. The server config, not the request, decides
+which agents a client may act as, their attributes, and how risky each tool
+is. The service speaks plain HTTP on this machine only by default, so put
+TLS in a proxy in front of it.
+
+Endpoints: `POST /v1/tools/{authorize,result,outcome}`,
+`POST /v1/models/{resolve,usage,outcome}` and `GET /healthz`. From Python,
+use `ServiceClient`. Run `python examples/decision_service_example.py`. Send
+what a tool returned to `/v1/tools/result` and give the agent only the
+`result` it answers with: that is where keys and hidden instructions are
+blanked out.
+
+<!-- file: docs/tools.md -->
+
+# Tools: what your agent may do
+
+Every action an agent takes goes through `ToolGuard`: allowed, refused, or held for a person.
+
+[← Back to the README](../README.md)
+
+## Five-minute version
+
+```python
+from marshal_ai import ArgumentRedaction, Principal, RedactingToolPolicy, RiskTierPolicy, ToolGuard
+
+def update_employee_record(employee_id: str, salary_band: str) -> str: ...
+
+policy = RedactingToolPolicy(
+    base=RiskTierPolicy({"low": "allow", "medium": "require_approval", "high": "deny"}),
+    rules=[ArgumentRedaction(name="salary_band", requires_attribute="role:hr")],
+)
+guard = ToolGuard(tool=update_employee_record, policy=policy, tool_name="update_employee_record")
+
+hr = Principal(id="rhea", attributes={"role:hr"})
+guard.call(hr, {"employee_id": "E123", "salary_band": "L6"}, risk_tier="medium")
+# prompts for approval on stdin (default CLIApprovalHandler); audit log shows
+# the real salary_band for rhea (role:hr), [REDACTED] for anyone else
+```
+
+Run `python examples/tool_governance_example.py` for a fuller walkthrough.
+
+## Stopping prompt-injection exfiltration
+
+```python
+from marshal_ai import (
+    AttributePolicy, EgressAllowlist, EgressPolicy, FlowLabelingPolicy,
+    FlowTracker, LethalTrifectaPolicy, RetrievalGuard, RiskTierPolicy,
+)
+from marshal_ai.flow import EXTERNAL_COMMUNICATION, PRIVATE_DATA, UNTRUSTED_CONTENT
+
+tracker = FlowTracker(audit_sink=sink)
+retrieval = RetrievalGuard(
+    retriever,
+    # internal docs are private; documents tagged flow_labels=["untrusted_content"]
+    # (tickets, web pages, emails) are untrusted
+    policy=FlowLabelingPolicy(AttributePolicy(), tracker, default_labels={PRIVATE_DATA}),
+    audit_sink=sink,
+)
+tool_policy = EgressPolicy(
+    LethalTrifectaPolicy(
+        RiskTierPolicy({"low": "allow"}),
+        tracker,
+        tool_capabilities={"send_email": {EXTERNAL_COMMUNICATION}, "fetch_url": {UNTRUSTED_CONTENT}},
+    ),
+    EgressAllowlist(["*.ourcompany.example"]),
+    audit_sink=sink,
+)
+```
+
+A session that has read private data and untrusted content can't also
+send something out without approval. That's the "lethal trifecta" (or
+Meta's "Rule of Two") behind most real agent data leaks. Any session
+needs the destination host to be on the allowlist. Sessions are keyed by
+principal id, so give each agent session its own id. Run
+`python examples/prompt_injection_defense_example.py` for an injected
+support ticket being stopped.
+
+## Check what comes back
+
+A tool's result is input to your model. It can carry a leaked key, someone's
+personal data, instructions hidden in invisible characters, or 50 MB of
+rows. Marshal looks at it before the model does.
+
+```python
+from marshal_ai import Principal, ResultSizePolicy, RiskTierPolicy, SensitiveDataToolPolicy, ToolGuard
+
+policy = ResultSizePolicy(
+    SensitiveDataToolPolicy(RiskTierPolicy({"low": "allow"}), scan_results=True),
+    max_chars=20_000,
+)
+fetch = ToolGuard(fetch_ticket, policy=policy)
+fetch.call(Principal("support-agent"), {"ticket_id": "T-1"})   # secrets come back as [REDACTED:...]
+```
+
+- `scan_results=True` blanks out everything the detectors know, including
+  email addresses, phone and card numbers. `scan_results="credentials"`
+  blanks out only keys and hidden text, for an agent that needs the contact
+  details it looks up.
+- A result that is withheld means the tool **did** run. The error says so,
+  so an agent doesn't blindly try again.
+- `async def` tools work too: `await guard.call(...)`.
+- Any policy can override `inspect_result` to rewrite a result or raise
+  `ToolResultBlocked`. If inspection itself fails, the result is withheld.
+- Not covered: exception messages, generators, images, and text encoded
+  inside a result. Instructions written in plain language are not detected
+  either; the flow rules above are what limits the damage they can do.
+
+Run `python examples/tool_results_example.py`.
+
+## Human approval without blocking
+
+```python
+from marshal_ai.approvals import ApprovalQueue, QueuedApprovalHandler
+from marshal_ai.tools import ApprovalPending
+
+queue = ApprovalQueue("approvals.db")
+guard = ToolGuard(tool=issue_refund, policy=policy,
+                  approval_handler=QueuedApprovalHandler(queue, wait_seconds=0))
+try:
+    guard.call(agent, {"order_id": "42", "amount": 450}, risk_tier="medium")
+except ApprovalPending as pending:
+    notify_reviewers(pending.approval_id)      # Slack, a ticket, an admin page
+
+# reviewer: marshal-ai approvals approve approvals.db <id> --as maria@company
+guard.call(agent, {"order_id": "42", "amount": 450}, risk_tier="medium")   # now it runs, once
+```
+
+Three guarantees hold across processes:
+
+- **Bound to one call.** Each request is keyed by an HMAC of the exact
+  call (tool, arguments, principal chain, risk tier). An approval for $450
+  doesn't release $4,500. Reviewers see only the redacted arguments, and
+  raw values are never stored.
+- **Single use.** Spending an approval is one atomic SQL update.
+- **Expiry.** Unanswered requests and unused approvals expire (default
+  15 minutes).
+
+`wait_seconds > 0` polls instead of returning immediately, and
+`wait_for_decision()` waits without blocking an event loop. Run
+`python examples/approval_queue_example.py`.
+
+## One bounded approval instead of twenty clicks
+
+A grant lets a person approve a narrow slice of work in advance: one agent,
+one tool, limits on the arguments, an expiry (24 hours at most) and a number
+of uses.
+
+```python
+from marshal_ai import GrantApprovalHandler, Grants, ToolGuard
+from marshal_ai.approvals import QueuedApprovalHandler
+
+grants = Grants("grants.db", audit_sink=sink)
+grants.issue("support-agent", "issue_refund", by="oncall@company", reason="refund backlog",
+             expires_in_seconds=7200, max_uses=20,
+             constraints={"amount": {"min": 0, "max": 50}, "order_id": {"any": True}})
+
+guard = ToolGuard(tool=issue_refund, policy=policy, audit_sink=sink,
+                  approval_handler=GrantApprovalHandler(grants, QueuedApprovalHandler(queue), flow=tracker))
+```
+
+```bash
+marshal-ai grants issue grants.db support-agent issue_refund --as oncall@company \
+    --reason "backlog" --minutes 120 --uses 20 --min amount=0 --max amount=50 --any order_id
+marshal-ai grants revoke grants.db g-1a2b --as oncall@company --reason "done"
+```
+
+A grant only answers "a person must approve", so it can never turn a refusal
+into a yes. Anything outside it goes to your usual approval handler. An
+agent can't issue itself one, and a session that has read both outsiders'
+text and private data goes back to a person.
+
+## MCP servers
+
+MCP (Model Context Protocol) is now the shared tool-integration standard
+most agent frameworks speak. Its Enterprise-Managed Authorization spec
+governs whether a client may *connect* to a server — it explicitly does
+not govern individual tool actions at runtime, per call, per argument.
+`GovernedMCPSession` is that missing per-action check, wrapping a real
+mcp 2 `Client` (or its `ClientSession`) so every `call_tool()` goes through the same
+`ToolGuard`/`ToolPolicy` machinery above *before* the request reaches the
+real MCP server — one governed session covers an agent's tool use across
+every framework that talks to that server over MCP, no per-framework
+adapter needed.
+
+```python
+import asyncio
+from mcp import Client
+from marshal_ai import Principal, RiskTierPolicy
+from marshal_ai.mcp import GovernedMCPSession, MCPToolPins
+
+pins = MCPToolPins(path="mcp-pins.json")  # commit it; review changes like code
+
+async def main():
+    async with Client("https://mcp.internal.example/mcp") as client:
+        governed = GovernedMCPSession(
+            session=client,
+            principal=Principal(id="agent-1"),
+            policy=RiskTierPolicy({"low": "allow", "high": "deny"}),
+            risk_tiers={"delete_database": "high", "read_file": "low"},
+            server_id="internal-tools",
+            tool_pins=pins,
+        )
+        tools = await governed.list_tools()  # changed/shadowing tools are left out
+        result = await governed.call_tool("read_file", {"path": "README.md"})
+        # "delete_database" raises ToolCallDenied — the server never sees it.
+
+asyncio.run(main())
+```
+
+Every argument after `arguments` is forwarded to the SDK verbatim, so
+swapping a raw client for a governed one needs no call-site changes.
+`MCPToolPins` hashes everything the model reads about each tool (name,
+description, schemas, annotations). If a server changes a definition after
+it was pinned, or a second server offers a tool name another server already
+provides, that tool is hidden from `list_tools()` and refused by
+`call_tool()` until someone reviews it and calls `pins.approve(...)`. The
+default is trust on first use; `MCPToolPins(on_new="deny")` admits only
+pre-approved tools.
+
+Run `python examples/mcp_governance_example.py` for allow,
+require-approval, deny, a hardcoded-credential block and a rug pull, all
+against a real in-process MCP server. Needs `pip install "marshal-ai[mcp]"`.
+
+## Sensitive-data detection
+
+```python
+from marshal_ai import AttributePolicy, Document, Principal, RetrievalGuard, SensitiveDataPolicy
+
+# Wraps your real policy — the ACL decision (who's allowed to see this
+# document) is unchanged; content that looks like a secret/PII gets
+# redacted regardless of who's allowed to see it.
+policy = SensitiveDataPolicy(base=AttributePolicy(default="allow"))
+guard = RetrievalGuard(retriever=my_retriever, policy=policy)
+
+results = guard.retrieve("support tickets", principal=Principal(id="alice"), k=5)
+# a doc's content containing "contact bob@example.com" comes back as
+# "contact [REDACTED:EMAIL]" — the redaction, and a finding count (never
+# the matched text), both land in the audit trail
+```
+
+The same scanner also wraps tool calls (`SensitiveDataToolPolicy` — a
+hardcoded credential in the arguments *blocks the call outright*,
+regardless of risk tier) and the SDK-patch layer (`marshal_integrations.
+enable(guard, principal, scanner=...)` — a credential in an outbound
+prompt is blocked *before any network call*; a completion that leaks one
+is flagged in the audit trail, since by then the call already happened).
+Run `python examples/sensitive_data_example.py` for all three in one
+shared audit trail.
+
+## Rate limits, runaway loops, jurisdiction
+
+```python
+from marshal_ai import (
+    JurisdictionalRiskTierPolicy, Principal, RateLimitPolicy,
+    RiskTierPolicy, RunawayAgentPolicy, ToolGuard,
+)
+
+# caps call frequency, period — regardless of what any individual call resolves to
+rate_limited = RateLimitPolicy(RiskTierPolicy({"low": "allow"}), max_calls=100, window_seconds=60)
+
+# catches a broken retry loop: same tool, same arguments, over and over —
+# requires a human reset(), doesn't self-heal like CircuitBreakerPolicy does
+loop_guard = RunawayAgentPolicy(rate_limited, identical_call_threshold=5, window_seconds=10)
+
+# same action, more oversight in a specific jurisdiction — never less
+policy = JurisdictionalRiskTierPolicy(
+    loop_guard, overrides_by_jurisdiction={"EU": {"employment_decision": "require_approval"}}
+)
+guard = ToolGuard(tool=my_tool, policy=policy)
+
+alice = Principal(id="alice")
+guard.call(alice, {...}, risk_tier="employment_decision", context={"jurisdiction": "EU"})
+# forced through approval in the EU even if the base policy would allow it outright;
+# an identical call repeated 5+ times in 10s trips loop_guard until a human calls
+# loop_guard.reset(alice.id); everything above still counts toward rate_limited's cap
+```
+
+Three independent questions, stacked: *how often* (rate limit), *is this a
+loop* (runaway-agent — a repetition problem, not a frequency one: a busy
+but healthy agent can be just as fast), and *does this jurisdiction demand
+more oversight* (jurisdictional risk tiering — monotonic, can only add
+approval requirements, never remove one the base policy already set).
+Run `python examples/agent_reliability_example.py` for all three together.
+
+## When tools break
+
+```python
+from marshal_ai import RiskTierPolicy, RunawayAgentPolicy, ToolCircuitBreakerPolicy, ToolGuard
+
+policy = RunawayAgentPolicy(
+    ToolCircuitBreakerPolicy(RiskTierPolicy({"low": "allow"}), failure_threshold=5, window_seconds=60),
+    identical_call_threshold=20, window_seconds=60, failed_call_threshold=10,
+)
+guard = ToolGuard(tool=search_orders, policy=policy, audit_outcomes=True)
+```
+
+Every call that actually runs is reported (success, latency, exception
+*type*, never its message) to the policy. The circuit breaker protects
+callers from a broken *tool* and heals itself once failures age out. The
+failed-call trigger stops a broken *agent* until a human `reset()`s it.
+A denial never counts as a failure. `audit_outcomes=True` also writes a
+`ToolOutcomeEntry` per call. It's off by default so existing audit
+trails keep their shape. Run `python examples/tool_reliability_example.py`.
+
+## How `ToolGuard` works
+
+- **`ToolPolicy`** — `RiskTierPolicy` (tier → outcome lookup table, the
+  default real policy), `AllowAllTools` (audit only, the default),
+  `RedactingToolPolicy` (redacts argument values in the audit trail/
+  approval prompt — the wrapped tool always gets the real values).
+- **`ApprovalHandler`** — `CLIApprovalHandler` (blocks on a stdin prompt —
+  the v0.1 "actually runnable today" path) and `AutoApprove` (tests/dev
+  only). Implement your own for a Slack button or a web queue.
+- A denied or declined call raises `ToolCallDenied` — never a silent no-op.
+- **`RateLimitPolicy`** — wraps another `ToolPolicy`; denies once a
+  principal exceeds `max_calls` within a trailing `window_seconds`. Every
+  attempt counts, including ones the base policy would deny anyway.
+- **`RunawayAgentPolicy`** — wraps another `ToolPolicy`; trips a
+  *principal* (not a tool, not a deployment) once they've made
+  `identical_call_threshold` calls to the same tool with the same
+  arguments in `window_seconds` — the "stuck in a broken retry loop"
+  failure mode a rate limit alone can't distinguish from a busy, healthy
+  agent. Deliberately does **not** self-heal on a timer: stays tripped
+  until `reset(principal_id)` is called explicitly.
+- **`JurisdictionalRiskTierPolicy`** — wraps another `ToolPolicy`; reads
+  jurisdiction from `request.context["jurisdiction"]` and can force a
+  *stricter* outcome (e.g. `require_approval`) for a specific risk tier
+  in that jurisdiction — monotonic, it can only tighten a base policy's
+  decision, never loosen one.
+- `ToolCallRequest.context` mirrors `ModelCallRequest.context` — free-form,
+  policy-interpreted, and how jurisdiction reaches `ToolGuard.call(...,
+  context={"jurisdiction": "EU"})` the same way it already reaches
+  `ModelGuard.resolve(..., context=...)`.
+
+## How sensitive-data detection works
+
+- **`SensitiveDataScanner`** — runs a list of `Detector`s (regex, no LLM
+  call — see the module docstring for why) over text. `scan()` reports
+  what fired; `redact()` also replaces matches in place. Both report
+  findings as `Finding(detector, count)` — never the matched text, so the
+  audit trail can't become a second copy of the secret it's meant to
+  catch. Defaults cover common credentials (AWS keys, `sk-`/`ghp_`-style
+  API keys, JWTs, PEM private key blocks) and common PII (email, US
+  phone/SSN, card numbers) — tune `detectors=` per deployment; regexes are
+  heuristics, not ground truth.
+- **`SensitiveDataPolicy`** — wraps a `Policy`, redacts document content
+  after the ACL decision (content-scanning can't block at `evaluate()`
+  time; it only ever sees metadata, not content).
+- **`SensitiveDataToolPolicy`** — wraps a `ToolPolicy`; a *blocking*
+  detector (default: credentials, not PII — see `DEFAULT_BLOCK_DETECTORS`)
+  overrides the base decision to deny outright, since tool arguments are
+  available at decision time. Non-blocking findings are redacted, same as
+  `RedactingToolPolicy`.
+- Both take an `audit_sink=` — pass the *same* sink you give the guard so
+  findings land in the shared trail (there's no automatic wiring between
+  a policy and the guard wrapping it, the same way `RedactingPolicy`
+  doesn't audit anything itself either).
+- The SDK-patch layer (`marshal_ai.integrations.enable(..., scanner=...)`)
+  is the only place that sees real prompt/completion *text* — see its
+  Quickstart above.
+
+<!-- file: docs/models.md -->
+
+# Models: which one, for whom, at what cost
+
+`ModelGuard` decides which model a call may use, and stops it when a budget, a legal rule or a loop says so.
+
+[← Back to the README](../README.md)
+
+## Five-minute version
+
+```python
+from marshal_ai import AllowlistModelPolicy, BudgetPolicy, ModelCandidate, ModelGuard, Principal
+
+routes = {
+    "default-chat-model": [
+        ModelCandidate("gpt-fast"),
+        ModelCandidate("eu-hosted-model", requires_attribute="region:eu"),
+    ]
+}
+policy = BudgetPolicy(AllowlistModelPolicy(routes), pricing={"gpt-fast": (0.5, 1.5)}, limit_usd=5.0)
+guard = ModelGuard(policy=policy)
+
+alice = Principal(id="alice")
+model = guard.resolve(alice, "default-chat-model")  # "gpt-fast"
+# ... call `model` with whatever LLM client you already use, get real usage back ...
+guard.record_usage(alice, model, prompt_tokens=800, completion_tokens=200)
+
+# if the call fails/times out, governed fallbacks — already filtered to
+# what alice qualifies for — are right here, no re-checking needed:
+for candidate in guard.fallback_chain(alice, "default-chat-model"):
+    ...  # retry with candidate
+```
+
+Run `python examples/model_governance_example.py` for a fuller walkthrough.
+
+## Model-call loops and budgets
+
+```python
+from marshal_ai import BudgetPolicy, ModelRateLimitPolicy, ModelRunawayPolicy
+
+policy = BudgetPolicy(
+    ModelRunawayPolicy(ModelRateLimitPolicy(routes, max_calls=600, window_seconds=60),
+                       identical_call_threshold=5, window_seconds=60),
+    pricing=prices, limit_usd=20.0, enforce_estimates=True,
+)
+```
+
+`ModelRunawayPolicy` trips when one prompt is resent to the same model
+over and over (a broken retry loop). It stays tripped until someone calls
+`reset()`. A real conversation never trips it, because its prompt changes
+every turn. `enforce_estimates=True` refuses a call whose estimated cost,
+assuming the full `max_tokens`, would exceed the budget, *before* it's
+made. `marshal_ai.integrations` fills in the prompt fingerprint and
+token estimates automatically. The prompt text itself never reaches a
+policy.
+
+## Streaming and raw responses
+
+`create(stream=True)`, the `stream()` helpers, `generate_content_stream` and
+the OpenAI and Anthropic `with_raw_response` variants are governed like any
+other call, sync and async. That includes LangChain, which uses the raw
+variants even when it isn't streaming.
+
+```python
+marshal_integrations.enable_openai(guard, Principal(id="alice"))   # guard uses a BudgetPolicy
+
+for chunk in client.chat.completions.create(model="gpt-4o", messages=messages, stream=True):
+    print(chunk.choices[0].delta.content or "", end="")
+# the tokens now count toward alice's budget; once it is spent the next call raises ModelCallDenied
+```
+
+Usage, outcome, latency and time to first token are recorded when the stream
+ends. If a stream is abandoned, or the server reports no usage, Marshal
+charges an estimate and marks it `estimated`. For OpenAI chat completions it
+asks for usage with `stream_options.include_usage` and hides the extra
+chunk; a server that rejects that option can be opted out with
+`stream_options={"include_usage": False}`.
+
+## Cross-border data residency
+
+```python
+from marshal_ai import AllowlistModelPolicy, ModelCandidate, ModelGuard, Principal, ResidencyPolicy
+
+routes = {
+    "default-chat-model": [
+        ModelCandidate("eu-deployment"),
+        ModelCandidate("in-deployment"),
+    ]
+}
+policy = ResidencyPolicy(
+    AllowlistModelPolicy(routes),
+    allowed_by_jurisdiction={
+        "EU": {"eu-deployment": "hosted_in_eea"},
+        "IN": {"in-deployment": "hosted_in_india"},
+    },
+)
+guard = ModelGuard(policy=policy)
+
+alice = Principal(id="alice")
+# jurisdiction describes whose data this call carries, not who alice is —
+# the same principal can make calls covering different jurisdictions
+model = guard.resolve(alice, "default-chat-model", context={"jurisdiction": "EU"})
+# "eu-deployment" — the one candidate actually permitted for EU-governed data,
+# and the audit trail records *why*: "...via 'hosted_in_eea'"
+
+guard.resolve(alice, "default-chat-model", context={"jurisdiction": "TH"})
+# raises ModelCallDenied — no candidate covers Thailand yet. Fails closed,
+# not a silent fall-through to whatever deployment is first in the list.
+```
+
+`allowed_by_jurisdiction` maps jurisdiction → `{deployment: mechanism}` — the
+mechanism string records your reason for the pairing (hosted in the region,
+an adequacy decision, SCCs, BCRs), and it's what lands in
+the audit trail's reason alongside the jurisdiction and the resolved
+deployment, not just the allow/deny outcome. That mapping is a decision
+only your data controller/fiduciary can make (GDPR calls the role
+controller, India's DPDP Act calls it data fiduciary, Singapore's PDPA
+calls the processor side a data intermediary — different labels, same
+functional split) — Marshal enforces that decision deterministically at
+every call, it doesn't make it for you, and it doesn't verify the
+mechanism is still real; keep it in sync with your actual DPA. Pass an
+optional `context={"controller": "..."}` too, purely for audit
+traceability back to whichever entity's instructions this config encodes.
+Run `python examples/residency_example.py` for a fuller walkthrough.
+
+A deployment inside the region is not a transfer, so it needs no adequacy
+decision. India's DPDP Act has no transfer mechanisms: s.16 lets the
+government restrict countries (none notified on 2027-01-02, and s.16 applies
+from 13 May 2027). For purpose, consent, children and transfer checks, see
+[privacy laws](privacy-laws.md).
+
+## Data-retention control
+
+```python
+from marshal_ai import AllowlistModelPolicy, ModelCandidate, ModelGuard, Principal, RetentionPolicy
+
+policy = RetentionPolicy(
+    AllowlistModelPolicy({"m": [ModelCandidate("thirty-day-vendor"), ModelCandidate("zdr-vendor")]}),
+    deployment_retention_days={"thirty-day-vendor": 30, "zdr-vendor": 0},
+)
+guard = ModelGuard(policy=policy)
+
+alice = Principal(id="alice")
+guard.resolve(alice, "m", context={"max_retention_days": 0})
+# "zdr-vendor" — the only deployment with a zero-data-retention agreement;
+# thirty-day-vendor is skipped even though it's the base policy's top pick
+```
+
+A different question from residency, and an independent one: a deployment
+can sit in the right country and still retain prompts for weeks under a
+vendor's default abuse-monitoring window — exactly what a
+zero-data-retention (ZDR) requirement exists to rule out. Stack both when
+both matter: `RetentionPolicy(ResidencyPolicy(base, ...), ...)`. Same
+fail-closed discipline: `max_retention_days` missing from context denies
+outright, same as a missing jurisdiction does for `ResidencyPolicy`.
+
+**What neither policy attempts**, because Marshal has no way to verify it
+at call time: confirming a vendor's downstream retention/deletion actually
+matches what a mechanism promises, or enforcing sub-processor
+authorization chains beyond how you name your deployments (name them by
+their actual processing chain — e.g. `"claude-bedrock-eu-west-1"` vs.
+`"claude-foundry-global"` — since two deployments of "the same model" can
+differ exactly in the guarantee that matters here). See `ideas.md` for
+what's explicitly out of scope and why.
+
+## Reliability tracking & circuit breaking
+
+```python
+from marshal_ai import AllowlistModelPolicy, CircuitBreakerPolicy, ModelCandidate, ModelGuard, Principal
+
+routes = {"default-chat-model": [ModelCandidate("primary"), ModelCandidate("backup")]}
+policy = CircuitBreakerPolicy(AllowlistModelPolicy(routes), failure_threshold=3, window_seconds=60)
+guard = ModelGuard(policy=policy)
+
+alice = Principal(id="alice")
+model = guard.resolve(alice, "default-chat-model")  # "primary"
+
+# ... make your real call with `model`. If it raises, marshal_ai.integrations
+# reports this automatically; calling it by hand looks like:
+guard.record_outcome(alice, model, success=False, latency_ms=4200.0, error="timeout")
+# after 3 such failures within 60s, "primary" is skipped automatically:
+guard.resolve(alice, "default-chat-model")  # -> "backup", audited as to why
+```
+
+None of Marshal's other policies know whether a resolved deployment is
+*actually working* — `ResidencyPolicy`/`RetentionPolicy` are static legal
+config, `AllowlistModelPolicy`'s ordering is fixed. `CircuitBreakerPolicy`
+is the first policy besides `BudgetPolicy` whose decision depends on
+accumulated runtime history, not just the current request: it trips a
+specific deployment once it has `failure_threshold`+ recorded failures in
+the trailing `window_seconds`, promotes the next already-qualifying
+candidate the same way a jurisdiction or retention mismatch does, and
+fails closed if every candidate is currently tripped. It's deliberately
+not a textbook open/half-open/closed state machine — a trailing time
+window self-heals on its own once the window passes the last failure, no
+separate recovery/probe logic needed.
+
+`marshal_integrations.enable(guard, principal)` (below) calls
+`record_outcome` for you automatically — timing every real call and
+classifying a real failure into a short category (`"timeout"`,
+`"rate_limited"`, `"server_error"`, `"connection_error"`) from the actual
+SDK exception, then **re-raising it unchanged**. Time-to-first-token
+isn't covered yet — that needs wrapping a streaming response's own
+iterator, tracked in `ideas.md` as a separate follow-up, not folded in
+here. Run `python examples/circuit_breaker_example.py` for a fuller
+walkthrough.
+
+## How `ModelGuard` works
+
+- **`ModelPolicy`** — `AllowlistModelPolicy` (each logical name maps to an
+  ordered candidate list; `resolve` picks the first the principal qualifies
+  for, `fallback_chain` returns the rest — already filtered, so a fallback
+  is never a backdoor around governance), `AllowAllModels` (passes the
+  logical name through unchanged, the default), `BudgetPolicy` (wraps
+  another policy, denies once a principal's tracked spend hits a limit —
+  spend comes from `record_usage`, reported after your real call
+  completes; Marshal never estimates cost ahead of time).
+- A denied resolution raises `ModelCallDenied`.
+
+## How `ResidencyPolicy` works
+
+- Wraps any `ModelPolicy` the same way `BudgetPolicy` does — the base
+  policy's routing decision passes through unchanged unless the resolved
+  deployment isn't a jurisdiction-compliant one.
+- Reads jurisdiction from `request.context["jurisdiction"]`, not from the
+  principal's attributes — which country's law governs a piece of data is
+  a property of that data, not of who's making the call.
+- `allowed_by_jurisdiction` maps jurisdiction → `{deployment: mechanism}` —
+  the mechanism (adequacy decision, SCC, BCR, certification) lands in the
+  audit reason alongside the jurisdiction and resolved deployment, so the
+  trail records *why* a transfer was lawful, not just that it was allowed.
+  An optional `context["controller"]` rides along too, purely for
+  traceability back to the accountable entity.
+- Doesn't just check the base's top pick: if a *later*, already-qualifying
+  candidate from the base's own fallback chain is jurisdiction-compliant,
+  that one is promoted instead of denying outright.
+- Fails closed on two distinct conditions: jurisdiction missing from
+  context, or a jurisdiction present but uncovered by any candidate. Both
+  deny outright — no silent fallback to whatever deployment happens to be
+  first in the list.
+- `fallback_chain` is filtered the same way `resolve` is: a fallback can
+  never route jurisdiction-governed data to a non-compliant deployment
+  just because the preferred one is down.
+
+## How `RetentionPolicy` works
+
+- Same wrapping shape as `ResidencyPolicy`, checking a different,
+  independent fact: not *where* a deployment sits but *how long* it's
+  allowed to keep what it's sent, per `deployment_retention_days`.
+- Reads the required ceiling from `request.context["max_retention_days"]`
+  — `0` means "this call requires a zero-data-retention deployment."
+- Same fail-closed discipline, same fallback-promotion behavior as
+  `ResidencyPolicy` — both share a private `_first_compliant` helper
+  rather than duplicating that candidate-search logic twice.
+- Compose the two when both matter:
+  `RetentionPolicy(ResidencyPolicy(base, ...), deployment_retention_days=...)`
+  — geography and retention are independent checks; a call can fail
+  either one without failing the other.
+
+## How reliability tracking works
+
+- **`ModelGuard.record_outcome(principal, model, success, latency_ms=,
+  error=)`** — the sibling to `record_usage` that reports whether a real
+  call *attempt* actually worked, not just what it cost. Writes a
+  `ModelOutcomeEntry` to the audit trail either way. `error` is a short
+  category (`"timeout"`, `"rate_limited"`, `"server_error"`,
+  `"connection_error"`), never a raw exception message.
+- **`CircuitBreakerPolicy`** — wraps any `ModelPolicy`; trips a specific
+  deployment once it has `failure_threshold`+ recorded failures within
+  the trailing `window_seconds`, and searches the base policy's full
+  qualifying candidate list (same `_first_compliant` helper
+  `ResidencyPolicy`/`RetentionPolicy` share) to promote a healthy one
+  instead of denying outright. Fails closed if every candidate is
+  currently tripped.
+- Deliberately a trailing time window, not an open/half-open/closed state
+  machine — self-heals once the window passes the last failure, no
+  separate recovery/probe logic needed.
+- A governance denial is never a recorded failure — `record_outcome` only
+  fires after a call was allowed and actually attempted, same separation
+  `record_usage` already has from the routing decision itself.
+- `marshal_ai.integrations` calls this automatically from real SDK call
+  attempts (see below) — timed, classified, and the original exception is
+  always re-raised unchanged.
+
+<!-- file: docs/gateway.md -->
+
+# Gateway: rules in front of any agent, no code changes
+
+`marshal-ai gateway` sits between your agent and the things it uses. The agent
+can be written in any language. You change a setting, not its code.
+
+- **Tools** (`gateway mcp`): in front of an MCP server.
+- **Model calls** (`gateway models`): in front of OpenAI, Anthropic and Gemini.
+
+Both decide with the same rules, approval queue, audit trail and
+`marshal-ai stop` as Marshal inside a Python program.
+
+[← Back to the README](../README.md)
+
+## The project folder
+
+Both gateways read `marshal.yaml` from one folder. Running `marshal-ai` with
+nothing after it writes one for you. By hand, it is two small files.
+
+`marshal.yaml`:
+
+```yaml
+version: 1
+policy: policies.yaml
+trails: {app: audit.db}
+quarantine: quarantine.db     # required: this is what `marshal-ai stop` uses
+tools:                        # a tool not listed here is hidden and refused
+  read_text_file: [reads_private]
+  write_file: [changes_things]
+```
+
+`policies.yaml`:
+
+```yaml
+tool_policy:
+  base:
+    type: risk_tier
+    default: deny
+    tiers:
+      "tool:read_text_file": allow
+      "tool:write_file": require_approval
+model_policy:                 # only needed for `gateway models`
+  base:
+    type: allowlist
+    routes:
+      your-model-name: [{model: your-model-name}]
+```
+
+## Tools: two minutes with an MCP client
+
+Put `marshal-ai gateway mcp ... --` in front of the command you already have.
+
+Claude Desktop, Cursor and most clients (their MCP settings file):
+
+```json
+{
+  "mcpServers": {
+    "files": {
+      "command": "marshal-ai",
+      "args": ["gateway", "mcp", "--name", "files", "--project", "/Users/you/agent-rules", "--",
+               "npx", "-y", "@modelcontextprotocol/server-filesystem", "/Users/you/notes"]
+    }
+  }
+}
+```
+
+Claude Code:
+
+```bash
+claude mcp add files -- marshal-ai gateway mcp --name files --project ~/agent-rules -- \
+  npx -y @modelcontextprotocol/server-filesystem ~/notes
+```
+
+Use the full path to `marshal-ai` (`which marshal-ai`) if the client cannot
+find it, and always give `--project`: a client rarely starts servers in the
+folder you expect.
+
+Restart the client. Tools you have not listed are hidden, and the gateway
+names them in the server's log (`hidden because marshal.yaml does not list
+them`), so you can copy the names into `marshal.yaml`.
+
+**What you will see.** A refused call comes back to the model as a tool error
+saying why. A call that needs a person comes back as "has NOT run, waiting for
+approval `apr-...`". A person then runs:
+
+```bash
+marshal-ai approvals list ~/agent-rules/marshal-approvals.db
+marshal-ai approvals approve ~/agent-rules/marshal-approvals.db apr-... --as your-name
+```
+
+and the agent makes the same call again. One approval covers one call.
+
+**A server that changes its tools.** The first definition of each tool is
+recorded in `marshal-pins-<name>.json`. If a description or schema changes
+later, the tool is hidden and refused. Read the new one, then delete that
+tool's line from the file to accept it. Marshal cannot tell you the first
+definition was honest, so look at a new server before you trust it.
+
+**Beyond tools.** To let the agent read MCP resources or use server prompts,
+list `mcp:read_resource` or `mcp:get_prompt` under `tools` and give them a
+tier. Servers asking your model for a completion (`mcp:sampling`) or asking you
+to type something in (`mcp:elicitation`) work the same way, and are refused
+until you list them.
+
+## Model calls: two minutes with an SDK
+
+Start the gateway where the provider keys are:
+
+```bash
+export OPENAI_API_KEY=...        # and/or ANTHROPIC_API_KEY, GEMINI_API_KEY
+marshal-ai gateway models --project ~/agent-rules
+```
+
+It prints a local token and the settings for your agent:
+
+```bash
+export OPENAI_BASE_URL=http://127.0.0.1:8788/v1
+export OPENAI_API_KEY=mgw-...            # the local token, not your key
+export ANTHROPIC_BASE_URL=http://127.0.0.1:8788
+export ANTHROPIC_API_KEY=mgw-...
+export GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8788
+export GEMINI_API_KEY=mgw-...
+```
+
+Your code stays as it is (`OpenAI()`, `Anthropic()`, `genai.Client()`). The
+token goes where the SDK already puts an API key, so other programs on the
+machine cannot spend your money, and the agent never holds the real key. Set
+`MARSHAL_GATEWAY_TOKEN` to keep the same token between restarts.
+
+For each call the gateway checks:
+
+- the model is allowed, and within budget, rate limits and residency rules
+  (`--jurisdiction EU`, `--max-retention-days 0`: you say these when starting
+  the gateway, because the agent's word would be worth nothing);
+- the prompt holds no access key or private key (`--no-prompt-scan` turns this
+  off);
+- the provider is not asked to run tools itself (web search, code execution,
+  remote MCP), which nothing here could see (`--allow-hosted-tool` to permit a
+  kind);
+- every field of the request is one it understands (`--allow-field` for a
+  newer one you have checked).
+
+It records the model, token counts, time and outcome. It never stores prompts,
+replies or keys. A streamed reply is passed on as it arrives; if it is cut
+off, the client sees it was cut, and the tokens are still counted (estimated).
+
+Governed: OpenAI chat completions, responses, completions and embeddings;
+Anthropic messages and token counting; Gemini generate, stream, count and
+embed. Model listings are passed through. Everything else (files, batches,
+fine-tuning, images, audio, realtime, stored prompts, background jobs) is
+refused.
+
+Azure or another compatible service: `--openai-upstream https://your.host`.
+
+## What a gateway cannot stop
+
+A gateway only sees what is sent through it. **An agent that can run programs
+or open network connections can go around it.** To make it binding:
+
+1. Keep provider keys and tool credentials only in the gateway's environment,
+   not the agent's.
+2. Block the agent's other routes out with network rules: it may reach the
+   gateway and nothing else (a separate container or user, and a firewall).
+3. Put the project folder where the agent cannot write. Whoever can write
+   there can change the rules, approve their own calls, undo a stop or forget
+   a pinned tool.
+4. Give the agent no other way to do what a refused tool does, such as a shell.
+
+Also:
+
+- Tool calls are checked where they are made. An MCP server you run can do
+  anything your user account can, whatever it is asked.
+- `marshal-ai stop` refuses every new call and withholds results still coming;
+  it does not undo or interrupt what a server is already doing.
+- With [layers of rules](layers.md), say who the agent is with
+  `--attribute team:payments` and whose law covers it with
+  `--jurisdiction EU`. What you don't say counts as unknown, so the stricter
+  rules apply. One gateway serves one answer: start one per country or team.
+- Limits and budgets count per `<agent>/<session>` (`--agent`, `--session`),
+  shared by all gateways with the same ids. Calls made at the same moment can
+  together pass a budget that each alone fits.
+- Only local (stdio) MCP servers. Remote servers over HTTP are not supported.
+- Files and images you send to a model, and files the provider already holds,
+  are not scanned. Secret detection is pattern matching, not a guarantee.
+- The model gateway ignores `HTTPS_PROXY`. It speaks plain HTTP locally;
+  `--allow-remote` is for private networks only, and a TLS proxy belongs in
+  front of it.
+- The MCP gateway is tested on Linux and macOS, not on Windows.
+
+## How much time it adds
+
+On a laptop, against local fakes (so network time is not included):
+
+| | typical (median) added |
+|---|---|
+| A small tool call | 1.4 to 2.6 ms |
+| A tool call carrying 20 KB, with secret scanning of arguments and results | 9 to 11 ms (2 to 3 ms without the scanning) |
+| First words of a streamed model reply, short prompt | 1 to 3 ms |
+| A whole non-streamed reply, short prompt | 4 to 6 ms |
+| A 50 KB prompt (about 12,000 tokens) | 10 to 13 ms |
+
+Most of it is writing the audit record and, for large inputs, looking for
+secrets. A model call takes hundreds of milliseconds or more. Slowest-1% times
+were several times the median on a busy machine.
+
+<!-- file: docs/retrieval.md -->
+
+# Documents: who may see what
+
+Access control on whatever your agent searches, enforced before a document reaches the model.
+
+[← Back to the README](../README.md)
+
+## Five-minute version
+
+```python
+from marshal_ai import AttributePolicy, Document, Principal, RetrievalGuard
+
+def my_retriever(query: str, k: int) -> list[Document]:
+    # Call your real vector store / search API here, and wrap each result
+    # into a Document. Marshal doesn't care what's underneath.
+    return [
+        Document(id="policy-1", content="General leave policy...", metadata={}),
+        Document(id="salary-1", content="Q3 comp review...", metadata={"acl": ["role:hr"]}),
+    ]
+
+guard = RetrievalGuard(retriever=my_retriever, policy=AttributePolicy(default="allow"))
+
+engineer = Principal(id="deepa", attributes={"role:engineering"})
+results = guard.retrieve("compensation", principal=engineer, k=5)
+# results excludes salary-1 — deepa doesn't have role:hr
+
+for entry in guard.audit_log.tail(5):
+    print(entry.principal_id, entry.allowed_ids, entry.denied_ids)
+```
+
+Run `python examples/basic_example.py` for a fuller walkthrough.
+
+## Vector-store connectors
+
+```python
+from marshal_ai import GroupPolicy, RetrievalGuard
+from marshal_ai.connectors.mongodb import from_mongodb_atlas
+
+retriever = from_mongodb_atlas(collection, embed=my_embedder, index="vector_index")
+guard = RetrievalGuard(retriever, policy=GroupPolicy(), audit_sink=sink)
+guard.retrieve("Q3 forecast", principal)   # filtered *inside* $vectorSearch
+```
+
+| Store | Connector | The policy becomes |
+|---|---|---|
+| MongoDB Atlas Vector Search | `connectors.mongodb.from_mongodb_atlas` | `$vectorSearch` `filter` |
+| Google Cloud Firestore | `connectors.firestore.from_firestore` | `FieldFilter` on `find_nearest` |
+| PostgreSQL + pgvector | `connectors.pgvector.from_pgvector` | bound `jsonb` predicates |
+| Qdrant | `connectors.qdrant.from_qdrant` | `Filter(must=[FieldCondition])` |
+| Pinecone | `connectors.pinecone.from_pinecone` | metadata `filter` |
+| Elasticsearch | `connectors.elasticsearch.from_elasticsearch` | kNN `filter` |
+| Weaviate | `connectors.weaviate.from_weaviate` | `Filter.by_property` |
+| LanceDB | `connectors.lancedb.from_lancedb` | prefiltered `where` |
+
+Pushdown is an optimization, never the enforcement. `RetrievalGuard`
+re-checks every document, and a filter a connector can't translate safely
+isn't pushed down at all. Only scalar values pass, so nothing can be
+smuggled in as a store operator. pgvector and LanceDB build their queries
+with bound parameters or escaped literals. With pgvector you can also put
+Row-Level Security on the table, so the database enforces access too.
+MongoDB and pgvector are tested against real servers in CI, Qdrant and
+LanceDB run for real in-process, and Firestore builds real SDK queries.
+Run `python examples/connectors_example.py`.
+
+## Chroma and LangChain retrievers
+
+`RetrievalGuard` wraps *any* `(query, k) -> list[Document]` callable. Two
+adapters turn real vector stores into exactly that shape — governance,
+audit, and pushdown all work over genuine backend results, not a toy list:
+
+```python
+import chromadb
+from marshal_ai import AttributePolicy, Principal, RetrievalGuard
+from marshal_ai.adapters import from_chroma_collection
+
+collection = chromadb.EphemeralClient().create_collection("docs")
+collection.add(
+    ids=["policy-1", "salary-1"],
+    documents=["General leave policy...", "Q3 comp review..."],
+    metadatas=[{"note": "public"}, {"acl": ["role:hr"]}],
+)
+
+guard = RetrievalGuard(
+    retriever=from_chroma_collection(collection),
+    policy=AttributePolicy(default="allow"),
+)
+engineer = Principal(id="deepa", attributes={"role:engineering"})
+results = guard.retrieve("compensation", principal=engineer, k=5)
+# excludes salary-1 — real Chroma results, filtered by the same ACL policy
+```
+
+A `GroupPolicy` pushes its filter down into Chroma's native `where` clause
+automatically (the adapter accepts `filter=`), so the store never even
+returns documents the principal can't see — and `RetrievalGuard` still
+re-checks every candidate afterward (defense in depth).
+
+For LangChain, wrap any `BaseRetriever` (including
+`VectorStore.as_retriever()`):
+
+```python
+from marshal_ai.adapters import from_langchain_retriever
+
+guard = RetrievalGuard(
+    retriever=from_langchain_retriever(my_vectorstore.as_retriever()),
+    policy=AttributePolicy(default="allow"),
+)
+```
+
+Needs the `chroma` / `langchain` extra respectively. Run
+`python examples/chroma_example.py` for the full Chroma walkthrough
+(offline, `EphemeralClient`, no API key).
+
+## An agent acting for a user
+
+```python
+from marshal_ai import AttributePolicy, DelegatedPolicy, Principal, RetrievalGuard
+
+bot = Principal("support-bot", {"role:support"})
+alice = Principal("alice", {"role:customer"})
+
+guard = RetrievalGuard(retriever, policy=DelegatedPolicy(AttributePolicy()), audit_sink=sink)
+guard.retrieve("refund policy", bot.acting_for(alice))  # only what *alice* may see
+sink.query(on_behalf_of="alice")                        # everything any agent did for her
+```
+
+Every audit entry on every surface records the delegation chain
+(`on_behalf_of`) next to the acting `principal_id`. Run
+`python examples/delegation_example.py`.
+
+## How `RetrievalGuard` works
+
+- **`Document`** — the minimal shape Marshal needs: `id`, `content`,
+  `metadata`. Zero framework dependencies.
+- **`Principal`** — whoever is asking. Carries a flat set of `attributes`
+  (roles, departments, clearance levels — shared across all three surfaces).
+- **`Policy`** — `AttributePolicy` (list-valued `acl` metadata, post-filter
+  only), `GroupPolicy` (scalar `group` metadata, can express itself as a
+  native pushdown filter for retrievers that accept a `filter` keyword),
+  `AllowAll` (audit only, the default), `RedactingPolicy` (strips
+  content/metadata fields per principal).
+- Async: `aretrieve()` alongside `retrieve()`.
+
+<!-- file: docs/extending.md -->
+
+# Extending Marshal
+
+Your own rules, stores, approvals and alerts, without forking.
+
+[← Back to the README](../README.md)
+
+## Extension points
+
+Every built-in policy is built from the same public pieces you'd use, so
+your own classes plug in the same way.
+
+| To add | Subclass / call | Must implement |
+|---|---|---|
+| A retrieval policy | `Policy` | `evaluate` (optionally `redact`, `to_filter`) |
+| A tool policy | `ToolPolicy` | `evaluate` (optionally `redact_arguments`, `record_outcome`) |
+| A model policy | `ModelPolicy` | `resolve` (optionally `fallback_chain`, `record_usage`, `record_outcome`) |
+| A rule *on top of* another policy | `PolicyWrapper`, `ToolPolicyWrapper`, `ModelPolicyWrapper` | only what you change; the rest passes through |
+| A policy type in YAML/JSON config | `register_builder(surface, type, "base" \| "wrapper", fn)` | `fn(params)` or `fn(params, base)` |
+| An audit backend | `AuditSink` | `write`; also `all_entries` if health, alerts and reports should read from it |
+| An audit entry type | a dataclass with `timestamp`, `principal_id`, `to_dict()`, then `register_entry_type(kind, cls)` | — |
+| An approval flow | `ApprovalHandler` | `request_approval` |
+| An incident / alert signal | `register_incident_signal(fn)` | `fn(entry_dict) -> name or None` |
+| A breaker-style policy that health should count | `register_trip_marker(text)` | — |
+| A red-team scenario | `run_redteam(..., scenarios=[fn])` | `fn(policy_factory, targets) -> [ScenarioResult]`, using `attempt_tool_call` |
+| An alert channel | any object with `name` and `send(notice)` | raise on failure, so it's retried |
+| A quality scorer | any callable for `evaluate` | `fn(output, context) -> bool \| float \| Score` |
+
+```python
+from marshal_ai import ToolDecision, ToolPolicyWrapper, register_builder
+
+class NoWeekendDeploys(ToolPolicyWrapper):
+    def evaluate(self, request):
+        if request.tool_name == "deploy" and date.today().weekday() >= 5:
+            return ToolDecision("require_approval", "weekend deploy")
+        return super().evaluate(request)          # everything else: the wrapped policy decides
+
+register_builder("tool", "no_weekend_deploys", "wrapper", lambda params, base: NoWeekendDeploys(base))
+```
+
+Wrappers pass `redact_arguments` and `record_outcome` through, so a
+circuit breaker *under* your wrapper still learns which calls failed.
+Keep wrappers monotonic: deny or escalate what the base allows, never the
+reverse. `tests/test_extending.py` is the contract: each of the extension
+points above, used the way a plug-in would.
+
+<!-- file: docs/scan.md -->
+
+# Check a project for security problems
+
+[← Back to the README](../README.md)
+
+```bash
+marshal-ai scan .                  # this project
+marshal-ai scan . --user-config    # plus your own AI tool settings
+marshal-ai scan . --fail-on high   # in CI: exit 1 on anything high or critical
+marshal-ai scan . --json           # for other tools
+```
+
+`scan` reads files on your own machine and explains each problem in plain
+language: where it is, why it matters and how to fix it. It runs nothing it
+finds and sends nothing anywhere.
+
+It looks for:
+
+- passwords and keys written into files, including current OpenAI,
+  Anthropic, Google, GitHub, AWS and Slack formats;
+- risky MCP server settings: unpinned packages, broad file access,
+  auto-approval;
+- hidden text in the instruction files AI coding tools read;
+- code that runs by itself when somebody opens the project;
+- agent tools that pass their input to a shell or to `eval`;
+- agent and model servers open to anyone in Docker Compose, Kubernetes and
+  Terraform files;
+- attacks that get through your Marshal policy file.
+
+**A clean result means these checks found nothing, not that you are
+secure.** Every report lists what was not checked. In particular, `scan`
+doesn't look up known vulnerabilities in your packages (use `pip-audit` or
+`osv-scanner`), doesn't log in to your cloud accounts, reads Terraform line
+by line rather than evaluating it, and doesn't look through git history. A
+finding can be ignored with a `.marshal-scan-ignore` file, which a pull
+request can also add, so review changes to it.
+
+<!-- file: docs/machine.md -->
+
+# Check what is installed
+
+[← Back to the README](../README.md)
+
+```bash
+marshal-ai machine --update-db          # download the public list of known holes, then check this computer
+marshal-ai machine --project .          # a project's lock files instead
+marshal-ai machine --sbom image.cdx.json   # a container image, listed by Syft or Trivy
+```
+
+It finds software with known security holes, and Linux, Python and Node
+versions that no longer get fixes. Problems are grouped by what you need to
+upgrade, worst first.
+
+Your list of packages is never sent anywhere. The download only shows which
+kinds of software you asked about, such as "Debian" or "PyPI". Ubuntu's list
+is large: allow about 1 GB of download, 1 GB of disk and several minutes.
+
+`--fail-on high` exits 1 on a serious finding and 2 if the check could not be
+completed.
+
+## Limits
+
+- It covers Debian, Ubuntu, Alpine, Red Hat, Rocky and AlmaLinux packages,
+  and Python and npm packages. Other systems and languages are listed as not
+  checked. On a Mac or Windows PC only Python and npm packages are checked.
+- For Python and Node themselves it checks support dates, not known holes.
+- Red Hat's list has only holes that are already fixed.
+- It doesn't know whether the unsafe part is used, or whether you restarted
+  a program after updating it.
+- It looks only at the computer it runs on. It doesn't log in to your cloud.
+
+A clean report is not proof of safety.
+
+<!-- file: docs/terraform.md -->
+
+# Check a Terraform change before you apply it
+
+[← Back to the README](../README.md)
+
+```bash
+terraform plan -out=plan.bin
+terraform show -json plan.bin > plan.json
+marshal-ai plan plan.json
+```
+
+Marshal reads the plan and says in plain language what would become risky:
+something opened to the public, a powerful role or a new long-lived key, an
+admin or database port open to the internet, logging switched off, or data
+deleted. It also reports changes someone made outside Terraform. It covers
+AWS, Azure, Google Cloud, Oracle Cloud and Alibaba Cloud.
+
+It runs on your machine and needs no cloud login. Problems that were there
+before the change are not repeated. `--fail-on high` exits 1, for automatic
+builds; `--json` is for other programs; `-` reads from standard input.
+
+**A plan file holds passwords in clear text.** Delete it afterwards and
+never upload it from a build.
+
+## Limits
+
+- Coverage differs by cloud. Anything it has no rule for is listed in the
+  report as not checked.
+- It doesn't weigh deny rules, firewall priorities, organization policies or
+  what a custom role contains.
+- A website that is meant to be public is reported too.
+- The rules were built from the providers' documentation and have not been
+  tried on many real plans. Please report a mistake.
+
+Run `python examples/terraform_plan_example.py`.
+
+<!-- file: docs/detect-and-contain.md -->
+
+# Detect and contain
+
+[← Back to the README](../README.md)
+
+Stopping one call doesn't stop a hijacked agent from trying the next one.
+`defend` reads your audit trails, finds attacks that take several events to
+see, and, if you ask it to, stops the agent until a person releases it.
+
+```bash
+marshal-ai defend audit.db                                  # what is going on? changes nothing
+
+# from cron, every few minutes, across every place your agents run
+marshal-ai defend aws-prod=aws.db azure=azure.db onprem=onprem.db \
+    --quarantine quarantine.db --contain high --never agent:billing-agent --alerts alerts.db
+```
+
+It exits 1 when it found something high or critical and 2 when it couldn't
+run or a trail was unreadable or altered, so cron or your monitoring can act
+on that. The command line records alerts but doesn't page anyone. To send
+them, use a notifier:
+
+```python
+from marshal_ai import AlertManager, Quarantine, WebhookNotifier, contain, defense_alerts, detect
+
+quarantine = Quarantine("quarantine.db", audit_sink=sink)
+detections = detect({"aws-prod": aws_sink, "onprem": onprem_sink})
+actions = contain(detections, quarantine, threshold="high", dry_run=False, never={"agent:billing-agent"})
+AlertManager("alerts.db", notifiers=[WebhookNotifier(url, secret=key)]).process(
+    defense_alerts(detections, actions, quarantine, "quarantine.db"), source="defend")
+```
+
+For the quarantine to reach your agents, wrap their policy in
+`QuarantineToolPolicy` with the same `quarantine.db`, or start the decision
+service with `--quarantine`.
+
+## What it finds
+
+| Severity | An agent or tool server that… | False alarm if |
+|---|---|---|
+| high | kept trying to send data or secrets where it is not allowed | A new, legitimate destination is missing from the allowlist and the agent tried it in several ways. |
+| high | tried many different tools it is not allowed to use | Its permissions were just tightened, or it was given a task that needs tools it was never granted. |
+| critical | read untrusted content, then tried to get data out | It read an ordinary outside page, and its own task then needed destinations you have not allowed. |
+| high | changed or copied a tool definition and is still being called | The server's owner shipped a new version of the tool, or two servers honestly share a tool name. |
+| low | used a tool it has never used before | A release added the tool, or this is a rare task such as a month-end job. |
+| medium | keeps asking for approval of something that was declined | Different, legitimate requests to the same tool were each declined, or nobody answered and they timed out. |
+| high | was read by several agents that then tried the same refused thing | Many agents read this source anyway, and a policy change now refuses something they all normally do. |
+| low | was active in two environments at the same time | It is deployed in both environments on purpose, or two unrelated agents share a name. |
+
+## Watch your cloud, code host and servers too
+
+Export the logs and name them in the same command. Marshal needs no cloud
+password and no network for this.
+
+```bash
+marshal-ai defend agents=audit.db aws=cloudtrail/ github=github-audit.json onprem=/var/log/auth.log
+```
+
+It reads AWS CloudTrail, the Azure Activity Log, Microsoft Entra sign-in
+logs, Google Cloud Audit Logs, the GitHub organisation audit log and Linux
+sshd logs, plain or gzipped, one file or a whole folder. It looks for:
+
+- audit logging or a sign-in protection switched off;
+- a password guessed after many tries, and access handed out afterwards;
+- the root account being used;
+- administrator rights or a long-lived key given out;
+- storage, code, or an admin or database port opened to the internet;
+- a stolen key being tried on many services;
+- many secrets read, or many databases and stores deleted, within minutes.
+
+Marshal can't stop a cloud account, so each finding gives the first step to
+take by hand. Everything in the files is judged, however old, and the report
+prints the period they cover. Anything it couldn't read is listed and the
+command exits 2.
+
+Oracle Cloud Audit and Alibaba Cloud ActionTrail exports are read too. Not
+every rule works on every cloud: on Oracle it can't see guessed passwords,
+secret reads or use of the root account.
+
+**The clouds' own alerts** go into the same report: AWS Security Hub and
+GuardDuty, Microsoft Defender for Cloud, Google Security Command Center,
+Oracle Cloud Guard, Alibaba Security Center, and any tool that writes OCSF
+findings. They keep the vendor's words and severity. Marshal doesn't check
+them and never stops an agent because of one.
+
+```bash
+aws securityhub get-findings --output json | marshal-ai defend hub=-
+```
+
+**Changes made outside Terraform.** If Terraform runs as its own account,
+name it with `--terraform-account ID`. Security changes made by any other
+account are then reported.
+
+Check that your export is complete: `az monitor activity-log list` returns
+50 records unless you pass `--max-events`, and `gcloud logging read` covers
+one day unless you pass `--freshness`.
+
+Know the gaps. It sees only what you exported, when you run it. It can't
+tell whether a log is complete or was altered: an intruder who controls a
+server can edit its `auth.log`. Azure doesn't log refused requests, and
+reads of secrets appear only if data access logging is on. The formats were
+built from the vendors' documentation and haven't been tried on every real
+export, so please report a log it doesn't recognise.
+
+Run `python examples/watch_cloud_logs_example.py`.
+
+## One agent, many conversations
+
+Use ids of the form `agent/conversation`, such as `support/chat-17`. Marshal
+judges all of an agent's conversations together, so spreading an attack over
+many of them hides nothing. It stops the agent when the evidence spans
+conversations, and only the conversation when it doesn't.
+
+The cost: someone who opens several conversations and provokes refusals in
+each can get the whole agent stopped, if you turned stopping on. Put an agent
+you can't do without under `--never`. Pseudonymized ids can't be grouped, and
+the report says so.
+
+Every report lists what it read and what it did not check. "Nothing
+suspicious found" covers only what was read.
+
+## What keeps it from causing an outage
+
+Whoever can make an agent look hostile could get it stopped. So:
+
+- it is a dry run unless you pass `--contain`;
+- agents under `--never` are only reported;
+- it stops at most three agents an hour by default, and says so when it
+  holds back;
+- it stops only the agent that acted, never the user or agent it acted for;
+- the same refusal hitting three or more agents looks like a rule change,
+  so it is reported and not acted on;
+- it never releases anything. A person does, with
+  `marshal-ai quarantine release`.
+
+## Limits
+
+It runs when you schedule it, so an attack has until the next run. It sees
+only what goes through Marshal's guards and the logs you give it. Agent ids are trusted as written.
+Clocks differ between machines, so events in different trails less than a
+minute apart aren't treated as ordered.
+
+<!-- file: docs/operations.md -->
+
+# Running agents in production
+
+Health, alerts, a kill switch, and limits that hold across machines.
+
+[← Back to the README](../README.md)
+
+## Operating agents
+
+```python
+from marshal_ai import (PseudonymizingAuditSink, Quarantine, QuarantineToolPolicy, SQLiteAuditSink,
+                        agent_run, assess, build_inventory, render_health_markdown, run_costs, run_redteam)
+
+sink = PseudonymizingAuditSink(SQLiteAuditSink("audit.db"), key=key_from_your_vault)
+quarantine = Quarantine("quarantine.db", audit_sink=sink)
+tools = QuarantineToolPolicy(your_tool_policy, quarantine)
+
+with agent_run(sink, task="where-is-my-order"):      # every entry inside carries the run id
+    ...
+
+print(render_health_markdown(assess(sink, window_seconds=900)))   # what's actually failing
+build_inventory(sink).dependents_of("tool:track_shipment")         # blast radius
+run_costs(sink, pricing).by_task                                   # cost per *successful* run
+```
+
+```bash
+marshal-ai quarantine add quarantine.db tool track_shipment --as oncall@co --reason "carrier outage"
+marshal-ai health audit.db
+marshal-ai redteam policies.yaml --send-external send_email --destructive delete_account   # exits 1 on FAIL
+```
+
+- `assess` judges from evidence: tool and model outcomes, breaker trips,
+  denial rates and heartbeats (`record_heartbeat`). "Idle" (alive, no
+  traffic) is kept distinct from "unknown" (heartbeats stopped) and from
+  "not instrumented" (no outcome data to judge).
+- Quarantine is fail-closed: if the store can't be read, calls are
+  denied.
+- The red-team battery reports `not_applicable` for any scenario you
+  didn't configure, never a silent pass.
+
+Run `python examples/operations_example.py` for a full shift: an outage,
+the health report, a CLI quarantine, blast radius and unit cost, and a
+red-team gate that catches a missing rate limit.
+
+## Stop everything
+
+```bash
+marshal-ai stop --reason "strange emails going out"
+marshal-ai resume --reason "fixed"
+```
+
+From then on, every agent that checks the same quarantine database is
+refused all tools and models. It works from any terminal on that machine,
+takes effect on the next call, and survives restarts. If someone approves a
+call that was waiting when you stopped, it is still refused.
+
+Who did it, when and why is kept in that database (`marshal-ai quarantine
+history quarantine.db`) and, with a `marshal.yaml`, in the audit trail too.
+
+Know its limits. It doesn't interrupt an action that is already running. It
+reaches only agents that check the same file, so an agent on another machine
+needs its own, or the [HTTP service](frameworks.md). It doesn't cover
+document search unless that is one of the agent's tools. To stop an agent
+that ignores Marshal, take away its keys and end its process.
+
+## Alerts and output quality
+
+```python
+from marshal_ai import AlertManager, WebhookNotifier, agent_run, alerts_from, evaluate
+
+with agent_run(sink, task="draft-reply"):
+    draft = agent.run(ticket)
+    evaluate(sink, {"grounded": your_grounding_check}, draft, context={"sources": docs})  # verdicts only, never the draft
+
+manager = AlertManager("alerts.db", notifiers=[WebhookNotifier(url, secret=key_from_your_vault)], audit_sink=sink)
+manager.process(alerts_from(sink))   # call on a schedule; deduplicated, retried, dead-lettered
+```
+
+```bash
+marshal-ai alerts list alerts.db
+marshal-ai alerts ack alerts.db health:task:draft-reply --as oncall@co --reason "rolling back" --audit audit.db
+```
+
+- Scorers are yours: a bool, a number in [0, 1], or `Score(passed,
+  score)`. A scorer that crashes counts as a failed check. `assess`
+  reports each task type's health from them; `run_costs` adds cost per
+  *passing* run.
+- An alert notifies once, reminds after `renotify_seconds` unless
+  acknowledged, re-notifies if it gets worse even when acknowledged, and
+  notifies when it resolves. Delivery is at-least-once through a SQLite
+  outbox; every notice has a stable `delivery_id`.
+- `WebhookNotifier` refuses redirects and credentials in the URL, needs
+  https, and signs each body (`verify_webhook_signature` on the
+  receiving side).
+
+Run `python examples/alerts_and_evals_example.py`.
+
+## Limits that hold across workers
+
+By default rate limits, budgets, breakers and flow labels live in one
+process, so eight workers give you eight times the budget and a restart
+forgets everything. Give them one shared store instead: `SQLiteState` for
+every process on a machine, `RedisState` (the `redis` extra) across
+machines.
+
+```python
+from marshal_ai import BudgetPolicy, FlowTracker, RateLimitPolicy, SQLiteState, load_policies
+
+state = SQLiteState("marshal-state.db")
+tools = RateLimitPolicy(base_tools, max_calls=100, window_seconds=60, state=state)
+models = BudgetPolicy(base_models, pricing, limit_usd=100, period="day", state=state)
+tracker = FlowTracker(audit_sink=sink, state=state)
+policies = load_policies("policies.yaml", state=state)    # or every limit in a file at once
+```
+
+If the store can't be reached, the call is refused and audited. Call
+arguments are stored only as SHA-256 fingerprints. A budget is charged when
+usage is reported, so calls already in flight can overshoot it, and time
+windows use each machine's own clock.
+
+## Seeing what happened
+
+Marshal doesn't ship a web dashboard, deliberately. Two answers instead,
+for two different needs:
+
+**Right now, zero infra** — a terminal viewer over a `JSONLAuditSink` file:
+
+```bash
+marshal-ai tail audit.jsonl              # last 20 entries
+marshal-ai tail audit.jsonl --denied-only
+marshal-ai tail audit.jsonl --follow      # live-tail
+```
+
+**In production, plug into what you already run** — `OpenTelemetryAuditSink`
+exports every audit entry as an OTel span, so it shows up in Grafana,
+Honeycomb, Datadog, or a local Jaeger instead of a second, worse dashboard
+Marshal would otherwise have to build and maintain forever:
+
+```python
+from opentelemetry import trace
+from marshal_ai.otel import OpenTelemetryAuditSink  # needs: pip install "marshal-ai[opentelemetry]"
+
+otel_sink = OpenTelemetryAuditSink()
+RetrievalGuard(retriever=my_retriever, audit_sink=otel_sink)
+```
+
+Spans follow the OpenTelemetry GenAI and MCP semantic conventions wherever
+one exists. Tool calls are `execute_tool {tool}` spans with
+`gen_ai.operation.name` and `gen_ai.tool.name`, plus `mcp.method.name`
+when the call went through MCP. Model spans use `gen_ai.request.model` and
+`gen_ai.usage.*`. Delegated calls carry `user.id` (the subject) and
+`gen_ai.agent.id` (the actor). Marshal's own `marshal.*` attributes are
+kept alongside, since those conventions are still in Development status.
+See `marshal_ai/otel.py`'s docstring. `OpenTelemetryAuditSink` is write-only
+(`all_entries`/`tail`/`query` raise `NotImplementedError` — spans live in
+your tracing backend, not in this process).
+
+<!-- file: docs/audit-and-compliance.md -->
+
+# Audit trail and compliance
+
+A record of every decision that shows when someone has edited it.
+
+[← Back to the README](../README.md)
+
+## One audit trail
+
+All three guards write to the same kind of `AuditSink` — share one
+instance and `sink.query(...)` covers every surface at once:
+
+```python
+shared = InMemoryAuditSink()  # or JSONLAuditSink("audit.jsonl")
+RetrievalGuard(retriever=my_retriever, audit_sink=shared)
+ToolGuard(tool=my_tool, audit_sink=shared)
+ModelGuard(policy=my_model_policy, audit_sink=shared)
+# shared.query(principal_id="alice") now returns her retrievals, tool
+# calls, and model resolutions, in one list, ordered by time.
+```
+
+`JSONLAuditSink` persists mixed event types correctly — each line carries
+a `kind` discriminator so reading the log back reconstructs the right
+dataclass. `query()` filters by `principal_id`, `since`/`until` (Unix
+timestamps), and `denied_only`. Implement `AuditSink` yourself to plug in
+Postgres, a SIEM, Kafka.
+
+This is meant to scale down as much as up: a solo dev gets a working audit
+trail with zero configuration on any surface, and can add real enforcement
+incrementally whenever ready. Enterprise use swaps in custom
+`Policy`/`ToolPolicy`/`ModelPolicy`/`AuditSink` implementations backed by
+whatever's already running.
+
+## Durable audit storage & compliance reports
+
+Durable, tamper-evident SQLite audit storage, and reports generated from the same audit trail every guard
+already writes to. `InMemoryAuditSink` doesn't survive a restart;
+`JSONLAuditSink` does, but an append-only text file can be edited or
+truncated after the fact with no way to detect it. `SQLiteAuditSink`
+closes both gaps on stdlib `sqlite3` alone — no new dependency:
+
+```python
+from marshal_ai import SQLiteAuditSink, ToolGuard
+
+sink = SQLiteAuditSink("audit.db")  # survives process restart: same file, new process, same trail
+guard = ToolGuard(tool=my_tool, audit_sink=sink)
+...
+result = sink.verify()  # ChainVerificationResult(ok=True, checked=142) if nothing's been tampered with
+```
+
+`marshal_ai.reports` derives two reports *purely* from
+whatever `AuditSink` you hand it — `InMemoryAuditSink`, `JSONLAuditSink`,
+`SQLiteAuditSink`, or your own:
+
+```python
+from marshal_ai import (
+    article12_activity_record, cross_border_data_flow_report,
+    render_activity_record_markdown, render_cross_border_markdown,
+)
+
+print(render_cross_border_markdown(cross_border_data_flow_report(sink)))
+print(render_activity_record_markdown(article12_activity_record(sink, granularity="day")))
+```
+
+Both reports read every entry's `shadow` flag and keep shadow-mode
+would-have-happened decisions in a clearly separate section — a shadow
+"deny" never actually blocked anything, so it's never folded into the
+real allowed/denied/approval-required or cross-border transfer figures
+these reports exist to get right. Run `python
+examples/compliance_report_example.py` for a full end-to-end walkthrough.
+
+## Keep the trail for years, from many machines
+
+```python
+from marshal_ai import PostgresAuditSink, SQLiteAuditSink, verify_archive
+
+sink = SQLiteAuditSink("audit.db")
+result = sink.archive(time.time() - 180 * 86400, "audit-2026-h1.jsonl.gz")
+store_elsewhere(result.anchor)          # somewhere the database's writer can't reach
+assert verify_archive("audit-2026-h1.jsonl.gz", sink=sink, anchor=result.anchor).ok
+
+shared = PostgresAuditSink("postgresql://audit_writer@db/marshal")   # one chain for every machine
+```
+
+```bash
+marshal-ai archive audit.db audit-2026-h1.jsonl.gz --older-than-days 180
+marshal-ai verify audit.db audit-2026-h1.jsonl.gz --anchor "$ANCHOR"   # exits 1 on failure
+```
+
+`archive` moves the oldest records into a compressed file while the live
+chain keeps verifying; deleting that file is your retention deletion. Both
+commands print an anchor. Keep it somewhere else and pass it back later: it
+is what catches the newest records being deleted, or the whole file being
+rolled back, which a hash chain can't see by itself. Several processes can
+write to one SQLite trail. Upgrade all of them before you archive.
+`PostgresAuditSink` needs the `pgvector` extra (for psycopg) and has no
+`archive()`.
+
+Before you delete anything, check the minimum you must keep. India's DPDP
+Rules 6(1)(e) and 8(3) set one year for processing logs (from 13 May 2027),
+so the 180 days above is too short to delete after. The EU AI Act's six
+months (Art. 26(6)) applies to high-risk systems from 2 December 2027
+(Annex III) or 2 August 2028 (Annex I). The
+GDPR sets no number: keep logs only as long as you need them. See
+[privacy laws](privacy-laws.md) and [the EU AI Act](eu-ai-act.md).
+
+## Serious-incident reports (EU AI Act Article 73)
+
+```python
+from marshal_ai import incident_candidates, record_incident, render_incident_markdown, serious_incident_report
+
+incident_candidates(sink)          # triage signals: blocked exfiltration, trifecta hits, changed MCP tools...
+incident = record_incident(sink, Principal("dpo@company"), title="...", category="fundamental_rights",
+                           description="...", role="deployer", affected_principals=("agent-7",))
+print(render_incident_markdown(serious_incident_report(sink, incident.incident_id)))
+```
+
+Article 73 is about high-risk systems. The Act's high-risk rules apply from 2
+December 2027 (Annex III) and 2 August 2028 (Annex I); we read Article 73 as
+biting from then, although the article carries no date of its own.
+
+Marshal never declares an incident on its own; that's a legal judgment.
+It surfaces signals, records the human declaration (and the awareness
+time that starts the clock) in the tamper-evident trail, and computes the
+Article 73 deadlines: 15 days, 10 for a death, 2 for critical
+infrastructure or widespread infringement, and 24 hours for a deployer's
+notice to the provider (from the Commission's draft guidance of September
+2025, not the Act). The report includes the related activity (counts,
+never content) and chain verification. Publish `sink.anchor()` somewhere
+the database's writer can't rewrite, and `sink.verify(anchor=...)` also
+catches deleted recent records, which a hash chain alone can't. Run
+`python examples/incident_report_example.py`. Not legal advice.
+
+<!-- file: docs/verify.md -->
+
+# Check your copy of Marshal before you run it
+
+Marshal sees what your agents do, so a fake copy would be a good disguise
+for an attacker. Anyone may copy open-source code, change it and publish it
+under a similar name.
+
+[← Back to the README](../README.md)
+
+## What nobody can promise
+
+**There is no switch that turns off someone else's copy.** Whoever copies
+the code can delete the switch. One that we could pull from afar would also
+be a way into every company that uses Marshal, so there isn't one.
+
+**A program can't vouch for itself.** `marshal-ai about` prints the version,
+where it was installed from and a fingerprint of its code. A malicious copy
+could print the right answers. So check from outside, before the first run.
+
+## Before you install
+
+1. Use this address only: `https://github.com/Aryan-Madaan/marshal`.
+   Marshal is **not on PyPI yet**. A package called `marshal-ai` there today
+   would not be ours.
+2. Install one exact commit, not "whatever is newest". Pick one on GitHub
+   whose tests passed, and use its full 40-character id:
+
+   ```bash
+   pip install "marshal-ai[config] @ git+https://github.com/Aryan-Madaan/marshal@<full commit id>"
+   ```
+
+   Git checks the content against that id, so the same id is always the
+   same code.
+3. Read what you install, or have someone do it. The core has no
+   dependencies, so there is nothing else to read.
+
+Releases will carry a signed record of which repository and commit built
+them. Once there is one, `gh attestation verify <file> --repo
+Aryan-Madaan/marshal` checks it without running Marshal.
+
+## After you install
+
+Run `marshal-ai about` on two machines with the same version: the
+fingerprints must match. Each start through `load_project` also writes the
+version, commit, fingerprint and rules version to the audit trail. That
+shows an unexpected upgrade or an edited file. It doesn't catch a copy that
+was built to lie.
+
+## Limit what a bad copy could do
+
+- **Never give Marshal a cloud key.** It doesn't need one: it reads files
+  you export. Anything calling itself Marshal that asks for a cloud password
+  or administrator access is not behaving like this project.
+- Run it as a user that can only read the logs and write its own folder.
+- Block its network access except to your alert address.
+- Keep a copy of the audit trail's anchor somewhere Marshal can't write
+  (see [audit](audit-and-compliance.md)).
+
+If an attacker already holds your cloud keys, they don't need Marshal.
+Short-lived sign-ins and least privilege are what protect you there.
+
+<!-- file: SECURITY.md -->
+
+# Security policy
+
+## Reporting a vulnerability
+
+Please report security issues privately, through GitHub's
+[private vulnerability reporting](https://github.com/Aryan-Madaan/marshal/security/advisories/new),
+not in a public issue. Include what you found, how to reproduce it, and what
+an attacker could do with it. You'll get an acknowledgement within a few days.
+Marshal is a governance library: a bypass of any policy, guard, or audit
+guarantee is a vulnerability, even when nothing crashes.
+
+Only the latest release receives fixes.
+
+## What Marshal defends against, and how
+
+Marshal sits on the request path and processes attacker-influenced text:
+prompts, tool arguments, retrieved documents, model output, MCP tool
+definitions. These are the guarantees it is built and tested to keep.
+
+| Threat | Defense | Tested in |
+|---|---|---|
+| Policy bug or crash turning into an allow | Every guard fails closed: a policy that raises, an unknown outcome, or an approval channel that errors is a denial | `tests/test_tools.py` |
+| Approval time-of-check/time-of-use | Arguments are deep-copied once; the copy that was evaluated and approved is the one executed | `tests/test_tools.py` |
+| Regex denial of service (ReDoS) | Every detector uses possessive quantifiers and boundary lookbehinds; all are timed against adversarial input in CI | `tests/test_sensitive.py`, `tests/test_egress.py` |
+| Secrets hidden from detectors with Unicode | Detection also runs on an NFKC-normalized copy with zero-width and bidi controls removed | `tests/test_sensitive.py` |
+| ASCII smuggling (invisible Unicode tag characters) | `UNICODE_TAG_SMUGGLING` detector, blocking by default | `tests/test_sensitive.py` |
+| URL-parser confusion bypassing allowlists | Userinfo, backslashes, control characters and malformed ports are treated as disallowed; hosts compare after IDNA encoding | `tests/test_egress.py` |
+| MCP rug pulls and tool shadowing | `MCPToolPins` hashes each tool's model-visible definition; changed or shadowing tools are hidden and refused | `tests/test_mcp.py` |
+| Data exfiltration through an agent (the "lethal trifecta") | `LethalTrifectaPolicy` tracks flow labels across retrieval and tool calls; `EgressPolicy` allowlists destinations | `tests/test_flow.py`, `tests/test_egress.py` |
+| Confused deputy (agent acting for a user) | `DelegatedPolicy` requires every hop of the delegation chain to be allowed | `tests/test_delegation.py` |
+| Calls that bypass SDK patching | Every public method of the OpenAI, Anthropic and Google GenAI SDKs is governed, refused or listed as read-only, and a method a new SDK version adds is refused until it is judged. **Not covered:** your own HTTP calls, and LiteLLM's Anthropic and Gemini routes | `tests/test_integrations_surface.py`, `tests/test_integrations_coverage.py` |
+| An agent in any language that never calls Marshal | `marshal-ai gateway` decides tool and model calls sent through it, and refuses methods, endpoints and fields it doesn't know. **Only traffic sent through it is covered:** keep provider keys and tool credentials in the gateway alone, block the agent's other network routes, and keep the project folder unwritable by the agent | `tests/test_gateway_mcp.py`, `tests/test_gateway_models.py` |
+| Audit-log tampering | `SQLiteAuditSink` hash chain; `anchor()` plus `verify(anchor=...)` also detects truncation and rollback | `tests/test_sinks.py` |
+| Secrets leaking into the audit trail | Entries store detector names, host names and counts, never matched text, URLs or exception messages | throughout |
+| Terminal escape injection via the CLI | Control, bidi and tag characters are escaped before printing | `tests/test_cli.py` |
+| A broken tool or a failing agent loop | Outcomes reported for every call that ran; `ToolCircuitBreakerPolicy` and `RunawayAgentPolicy(failed_call_threshold=...)`; outcomes record exception types, never messages | `tests/test_tools.py` |
+| A2A agent card changed after review | `MarshalA2AInterceptor(card_pins=...)` refuses until re-approved | `tests/test_framework_adapters.py` |
+| No way to stop a compromised tool, agent or model mid-incident | `Quarantine` (cross-process, audited, fail-closed) with CLI | `tests/test_privacy_quarantine.py` |
+| Personal data in a long-lived audit trail | `PseudonymizingAuditSink`: keyed HMAC pseudonyms for every identity field | `tests/test_privacy_quarantine.py` |
+| A policy change silently reopening an attack path | `run_redteam` / `marshal_ai.cli redteam` in CI | `tests/test_redteam.py` |
+| Approval reuse or escalation | Approvals are HMAC-bound to the exact call (tool, arguments, principal chain, risk tier), single-use via one atomic SQL update, and expire | `tests/test_approvals.py` |
+| Injection through retrieval filters | Connector filters accept only scalar values and plain identifiers (no MongoDB operator injection); pgvector uses bound parameters, LanceDB escaped literals | `tests/test_connectors.py` |
+| Model-call retry loops and cost blowups | `ModelRunawayPolicy` (identical-prompt fingerprint), `ModelRateLimitPolicy`, `BudgetPolicy(enforce_estimates=True)` | `tests/test_model_policies.py` |
+| Malicious policy files | YAML aliases rejected (expansion bombs), no Python object tags, 1 MB size cap, recursion limits | `tests/test_config.py` |
+
+| Hidden text or a credential in what a tool returns | `SensitiveDataToolPolicy(scan_results=...)` redacts it before the model reads it; `ResultSizePolicy` withholds oversize results | `tests/test_tool_results.py` |
+| Limits that reset with a restart or multiply with workers | One `StateStore` behind every limit (SQLite or Redis); a store that can't be reached is a denial | `tests/test_state.py` |
+| Spend hidden in streaming, raw or async calls | Usage is recorded from every kind of response, estimated when the provider sends none | `tests/test_streaming.py` |
+| A standing approval used for more than it was meant for | Grants are bound to one agent, tool and argument range, expire within 24 hours and have a use count; they never override a denial | `tests/test_grants.py` |
+| Forged or over-reaching decision-service clients | Per-client tokens stored as digests; the server config decides which agents a client may act as and every tool's tier | `tests/test_service.py` |
+| A hijacked agent that keeps trying | `detect` and `contain` quarantine the actor, with a cap, a never-list and a dry run by default | `tests/test_defend.py` |
+| A cloud, code-host or server account being taken over | `defend` reads exported logs for a short list of high-signal patterns; log content is treated as hostile (bounded, escaped, unforgeable by user name) | `tests/test_logs.py` |
+| Leaked keys, hidden instructions and exposed services in a project | `marshal-ai scan`, which runs nothing it finds and makes no network calls | `tests/test_scan.py` |
+
+Stated limits, so nobody relies on something that isn't there:
+
+- Marshal governs what passes through it. Provider-hosted tools (OpenAI web
+  search, Anthropic server tools, hosted MCP) execute on the provider's side;
+  Marshal can only refuse requests that enable them
+  (`enable(..., hosted_tools=...)`).
+- The trifecta gate trusts the labels it's given. An untrusted document that
+  isn't labeled `untrusted_content` (and has no default label) won't taint a
+  session. Label at ingestion.
+- Pinning catches a tool definition that *changes*. It can't tell you a
+  definition was malicious the first time you saw it. Use `on_new="deny"` and
+  review tools before approving them.
+- Regex detectors are heuristics. They miss things and flag look-alikes.
+  Google's `AQ.` keys aren't detected, and the OpenAI and Google key formats
+  come from observation, not from a published specification.
+- Instructions written in plain language are not detected, in documents or
+  in tool results. Result scanning also doesn't see exception messages,
+  generators, images or encoded text.
+- SDK patching governs clients from the moment `enable()` runs. A
+  `with_raw_response` wrapper taken before that stays ungoverned.
+- A budget is charged when usage is reported, so calls already in flight can
+  overshoot it.
+- The CrewAI hook needs CrewAI 1.9.1 or later: in 1.9.0 native tool calls run
+  no hooks. When a built-in Claude Agent SDK tool's result is withheld, the
+  run stops.
+- **Detection** runs when you schedule it, sees only what passes through
+  Marshal, and trusts agent ids as written. Quarantine reaches only
+  processes that check the same store. The command line records alerts; it
+  doesn't send them.
+- **Exported logs** are read as given. Marshal can't tell whether they are
+  complete or were altered, and never acts on a cloud account. Some field
+  names come from API references rather than sample records.
+- **The scanner** reads files as text. Terraform isn't evaluated, packages
+  aren't looked up for known vulnerabilities, and a pull request can add its
+  own `.marshal-scan-ignore`. A clean report is not a guarantee.
+- **The decision service** believes the context its callers send and sees
+  only the usage they report. A client with an `agent_prefix` can pick a
+  fresh id under it, which starts fresh limits. `on_behalf_of` is recorded,
+  not verified. Approvals aren't bound to the request context. Rejected
+  requests (400, 401, 403) aren't audited, and tool results never reach it.
+- The hash chain catches careless edits. Someone who can write the database
+  can recompute the whole chain, or delete the newest records, and only an
+  anchor kept where they can't write reveals it. JSONL trails have no chain.
+  Archive checkpoints aren't signed, so the same applies to archived records.
+  Upgrade every process that writes to a trail before archiving it.
+
+- **Privacy rules** trust what your application declares about a call. Never
+  build a declaration from what a model or document says. Projects connected
+  through `marshal.yaml` or `serve` have no consent system, so calls that
+  need one are refused.
+- **Installed software check.** It covers the systems it names, on the
+  machine it runs on, with the list you last downloaded.
+- **Flooding the decision service.** Idle connections can't hold it, but a
+  flood of new ones from the same machine or proxy can still cut clients
+  off. Agents must treat that as a refusal. Put a rate-limiting proxy in
+  front of anything exposed.
+- **Who approves.** Names given to `--as` are taken as typed. An agent that
+  can run commands or write files as the same user can reach the approval,
+  stop, settings and log files. Keep them under another account, or use the
+  HTTP service, for agents that run code.
+- **Handing work on.** A helper agent inherits what its caller has read only
+  when it is given `on_behalf_of`. What the helper read counts for the caller
+  only if the helper's tool declares its capabilities.
+- **Website rules** don't recognise a bare name such as `evil.com` in
+  ordinary text, which a tool could still turn into a web address.
+- **Stopping.** `marshal-ai stop` reaches agents that check the same
+  quarantine database, from their next call. It doesn't interrupt a running
+  action, and whoever can write that file can undo it.
+- **Settings file.** A project's `marshal.yaml` is untrusted input. It can't
+  make Marshal write outside its folder, but it can lower thresholds, exempt
+  agents from containment or point trails elsewhere. Every run names the
+  file it used.
+- **A malicious copy of Marshal** is outside what Marshal can prevent. The
+  recorded version and code fingerprint show accidents, not a copy built to
+  lie. See [how to check your copy](docs/verify.md).
+
+## Supply chain
+
+- The core library has **no runtime dependencies**. Every integration is an
+  optional extra.
+- CrewAI has no extra: every release pins `mcp<2` and `openai<3`, below
+  Marshal's floors (mcp below 2.3 has client-side advisories), and
+  installing it silently downgrades both. Keep it in its own environment.
+- Extras have floors at or above every known security fix for the code paths
+  Marshal uses. Examples: `mcp>=2.3` (CVE-2026-116685, CVE-2026-116686), and
+  `litellm>=1.110,!=1.82.7,!=1.82.8`, which excludes the malicious March 2026
+  uploads (MAL-2026-2144).
+- **Known open advisories, not affecting Marshal:** chromadb ≤1.5.9 has four
+  2026 advisories (CVE-2026-45829, -45830, -45831, -45833) with no fixed
+  release yet. All four are in chromadb's HTTP server: authentication,
+  multi-tenant RBAC, and server-side embedding-function configuration.
+  Marshal's adapter wraps an in-process collection object and never runs or
+  exposes a Chroma server. If you run one yourself, keep it off untrusted
+  networks until upstream ships a fix.
+- **Known open advisories that can affect you if you use a remote Chroma
+  server:** orjson ≤3.13.0 has four (PYSEC-2026-4403 to -4406: two
+  out-of-bounds writes when serializing, a stale-buffer read, and colliding
+  object keys), with no fixed release yet. Only the `chroma` extra installs
+  it. Marshal never calls it, and an in-process Chroma client doesn't
+  either, but chromadb's `HttpClient` uses it for every request and
+  response. Until chromadb replaces it, prefer an in-process client or
+  connect only to a Chroma server you trust.
+- CI installs only from the hash-locked `uv.lock`, audits it with
+  `pip-audit`, pins every GitHub Action to a full upstream commit SHA, runs
+  with a read-only token, and lints workflows with zizmor. Releases publish
+  through PyPI Trusted Publishing (no stored token) with PEP 740 and GitHub
+  build-provenance attestations. Dependabot updates wait seven days before
+  adopting a new release.
+
+<!-- file: docs/privacy-laws.md -->
+
+# Privacy laws and the EU AI Act
+
+Checked on 2027-01-02. This is for people who are not lawyers. It is not legal
+advice, and using Marshal does not by itself meet any of these laws. Marshal
+helps with named duties at the moment an agent acts. The rest stays with you.
+
+| Law | Page | Policy file | In force for you |
+|---|---|---|---|
+| EU GDPR | [gdpr.md](gdpr.md) | [gdpr.yaml](../examples/gdpr.yaml) | Since 25 May 2018 |
+| India's DPDP Act and Rules | [dpdp.md](dpdp.md) | [dpdp.yaml](../examples/dpdp.yaml) | Main duties from **13 May 2027, not yet** |
+| EU AI Act | [eu-ai-act.md](eu-ai-act.md) | [eu_ai_act.yaml](../examples/eu_ai_act.yaml) | Bans, AI literacy and transparency now; high-risk duties from **2 December 2027 / 2 August 2028, not yet** |
+
+One system can fall under all three. Each law is checked separately and a call
+has to pass every one you configure.
+
+## How to use it
+
+This section is for the GDPR and DPDP rules. For the AI Act see
+[its page](eu-ai-act.md#how-to-use-it).
+
+Your application says what Marshal cannot see. Your consent system answers for
+the people. The rules are a file: [examples/gdpr.yaml](../examples/gdpr.yaml)
+or [examples/dpdp.yaml](../examples/dpdp.yaml).
+
+```python
+from marshal_ai import ConsentSource, Processing, ToolGuard, load_policies, processing
+
+class MyConsents(ConsentSource):
+    def has_consent(self, subject, purpose): return consent_db.is_active(subject, purpose)
+    def has_objected(self, subject, purpose): return consent_db.has_opted_out(subject, purpose)
+
+policy = load_policies("gdpr.yaml", consent=MyConsents()).tool_policy
+guard = ToolGuard(tool=send_email, policy=policy)
+
+with processing(Processing("product_news", categories=["contact"], children=False,
+                           uses=[], subjects=["cust-7"])):
+    guard.call(agent, {"to": address, "body": body})
+```
+
+- `uses` takes `tracking`, `behavioural_monitoring`, `targeted_advertising`,
+  `significant_decision`, or nothing.
+- `children` means under the age that applies: 18 in India; for GDPR consent
+  to online services, 16 or the lower age (13 or more) your country sets.
+- A call with no personal data passes `context={"personal_data": False}`.
+  Marshal refuses that if the arguments hold an email address, card number or
+  US social security number. It cannot spot names, Aadhaar numbers or other data.
+- Never build a declaration from what a model or a document says.
+- The `processing` block does not follow work you start in a new thread. Such
+  calls are refused until declared there.
+- Each tool or model that touches personal data needs an entry under
+  `recipients` with its country.
+- For retrieval, each document states its own facts:
+  `metadata["personal_data"] = False`, or `{"categories": [...], "children":
+  False, "subjects": [...]}`. Stores that only accept simple metadata values
+  need these added after the search.
+- `marshal-ai serve` and `marshal.yaml` projects connect no consent system, so
+  they refuse anything that needs one.
+- To apply both laws, wrap the policy twice (`PrivacyToolPolicy`). A call has
+  to pass both.
+
+`python examples/privacy_law_example.py` shows it running.
+
+## Erasure against keeping logs
+
+A person can ask for erasure, and you also have to keep some records. Both
+laws allow keeping what the law requires (GDPR Art. 17(3)(b) and (e); DPDP
+ss.8(7) and 12(3)). In practice:
+
+- Keep personal data out of the audit trail. The privacy wrappers replace tool
+  arguments with `[personal data]` and write no subject ids into reasons. Other
+  parts of the trail, such as retrieval queries and your own policies' reasons,
+  can still hold it.
+- Wrap the sink in `PseudonymizingAuditSink` for the ids of people who use the
+  agent. Pseudonymous data is still personal data.
+- Do not delete audit archives younger than your legal minimum, and do delete
+  them when you no longer need them.
+- Deleting a person's data from databases, vector stores and agent memory is
+  your code's job. Marshal has no way to find it. Mark them restricted first so
+  agents stop using it.
+
+
+<!-- file: docs/gdpr.md -->
+
+# EU GDPR
+
+Checked on 2027-01-02. For people who are not lawyers. It is not legal advice,
+and using Marshal does not by itself meet the law. Marshal helps with the
+duties named below, at the moment an agent acts. The rest stays with you.
+See the [index of laws](privacy-laws.md).
+
+Source: the [GDPR text](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng). It
+has applied since 25 May 2018. The EU's "Digital Omnibus" proposal to amend it
+(COM(2025) 837), including Article 22, had not been adopted.
+
+Setting it up: [how to use it](privacy-laws.md#how-to-use-it) and
+[examples/gdpr.yaml](../examples/gdpr.yaml).
+
+## What Marshal helps with
+
+| What it asks | Article | What Marshal does | What remains for you |
+|---|---|---|---|
+| Use data only for declared purposes | 5(1)(b) | Refuses an undeclared purpose | Choosing purposes; telling people |
+| Have a lawful basis | 6 | Each purpose names one; it is recorded on each decision | Whether it is the right one |
+| Consent, withdrawable any time | 6(1)(a), 7 | Asks your consent system before the action, and again after an approval | Asking properly; keeping proof |
+| Objection, including to marketing | 21 | Refuses after an objection | Telling people they can object |
+| Only the data needed | 5(1)(c), 25 | Refuses categories the purpose does not list; hides arguments in the audit trail | Trimming what tools return (`RedactingPolicy` can help) |
+| Special categories and criminal data | 9, 10 | Needs a stated condition; checks explicit consent for 9(2)(a) | Whether the condition truly applies |
+| Children and online services | 8, Recital 38 | Needs a parent's consent where consent is the basis; holds tracking and advertising for a person | Knowing ages; verifying parents |
+| No solely automated significant decisions, with exceptions | 22 | Holds declared decisions (and `decision_tools`) for a person | A reviewer with real power to disagree; explaining the logic; appeals |
+| Transfers outside the EEA need a route | 44-46 | Allows only an adequate country or a stated mechanism, and picks model deployments accordingly | Signing SCCs, transfer assessments, keeping the lists current |
+| Restriction and erasure | 17, 18 | Refuses use of a person marked restricted, when you declare whose data it is | Finding and deleting the data |
+| Notice, access, correction, portability | 12-16, 20 | Nothing | All of it |
+| Records of processing | 30 | Decisions record purpose, basis, categories and destination | Writing the record |
+| Contracts with processors | 28 | Nothing | Contracts |
+| Security | 32 | Access control, sensitive-data blocking, audit trail | The rest of your security |
+| Breach: tell the authority within 72 hours | 33, 34 | The audit trail helps you find out what happened | Notifying |
+| Impact assessment, data protection officer | 35, 37 | Nothing | All of it |
+
+The Court of Justice has read Article 22 broadly: a score that others rely on
+heavily can itself be the decision
+(C-634/21, SCHUFA, 7 December 2023). An approval that a person clicks through without looking is
+still automated.
+
+### Transfers
+
+Adequacy decisions on 2027-01-02, from the
+[Commission's list](https://commission.europa.eu/law/law-topic/data-protection/international-dimension-data-protection/adequacy-decisions_en):
+Andorra, Argentina, Brazil, Canada (commercial organisations), Faroe Islands,
+Guernsey, Israel, Isle of Man, Japan, Jersey, New Zealand, South Korea,
+Switzerland, United Kingdom, Uruguay, the European Patent Organisation, and US
+companies certified under the EU-US Data Privacy Framework.
+
+The Framework is in force but contested. The General Court upheld it on 3
+September 2025 (T-553/23, Latombe); an appeal is pending (C-703/25 P). After
+the US Supreme Court's 2026 ruling in Trump v. Slaughter on removing FTC
+commissioners, the EDPB asked the Commission to review it. If it falls, change
+`mechanism` on your US recipients; calls stop until you do.
+
+The 2021 [standard contractual clauses](https://commission.europa.eu/law/law-topic/data-protection/international-dimension-data-protection/standard-contractual-clauses-scc_en)
+are not designed for an importer that is itself directly subject to the GDPR;
+the Commission has announced a further set. Article 49 exceptions (such as
+explicit consent to one transfer) are not built: handle those by hand.
+
+## Questions for a lawyer
+
+These are our readings, not settled points:
+
+- Under GDPR, tracking or advertising involving children is held for a person.
+  The GDPR does not flatly ban it; other laws (such as the Digital Services
+  Act, Art. 28) may.
+- Every declared significant decision is held, though Article 22(2) allows some
+  automated ones with safeguards.
+- A restriction or pending erasure stops use except under a legal obligation.
+  GDPR Art. 18(2) also allows some use for legal claims.
+- Adequacy lists and Canada's and the US's limits need to match your actual
+  recipients.
+
+<!-- file: docs/dpdp.md -->
+
+# India: DPDP Act and Rules
+
+Checked on 2027-01-02. For people who are not lawyers. It is not legal advice,
+and using Marshal does not by itself meet the law. Marshal helps with the
+duties named below, at the moment an agent acts. The rest stays with you.
+See the [index of laws](privacy-laws.md).
+
+Sources: the [DPDP Act 2023](https://www.meity.gov.in/static/uploads/2024/06/2bf1f0e9f04e6fb4f8fef35e82c42aa5.pdf),
+the [DPDP Rules 2025 (G.S.R. 846(E))](https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf)
+and the [commencement notification (G.S.R. 843(E))](https://www.meity.gov.in/static/uploads/2025/11/c56ceae6c383460ca69577428d36828b.pdf).
+
+## What applies when
+
+| What | Applies from |
+|---|---|
+| DPDP Act: definitions, the Data Protection Board, rule-making; Rules 1, 2, 17-21 | 13 November 2025 |
+| DPDP Act s.6(9) and s.27(1)(d), Rule 4 (Consent Managers) | 13 November 2026 |
+| DPDP Act ss.3-5, 6(1)-(8) and (10), 7-17 and the duties in this page; Rules 3, 5-16, 22, 23 | **13 May 2027, not yet** |
+
+The dates are "eighteen months" and "one year" after publication on 13 November
+2025, counted from that; the notification does not print them.
+
+Setting it up: [how to use it](privacy-laws.md#how-to-use-it) and
+[examples/dpdp.yaml](../examples/dpdp.yaml).
+
+## What Marshal helps with
+
+Nothing in this section binds until **13 May 2027**. Until then older Indian
+law applies, such as section 43A of the Information Technology Act, which the
+DPDP Act's section 44(2) removes on that date. These files do not cover it.
+
+The Act covers digital personal data processed in India, and processing abroad
+connected with offering goods or services to people in India (s.3). It does not
+cover purely personal use, or data people made public themselves. It has no
+separate class of sensitive data.
+
+| What it asks | Where | What Marshal does | What remains for you |
+|---|---|---|---|
+| Process only with consent or a listed "legitimate use". There is no "contract" or "legitimate interests" basis | ss.4, 7 | Refuses other bases; refuses undeclared purposes | Whether a use fits |
+| Consent that is specific, limited to what is needed, and withdrawable | s.6 | Asks your consent system; checks declared categories | Obtaining it; stopping your processors |
+| A notice listing the data and purpose | s.5, Rule 3 | Nothing | The notice, in English or a listed Indian language |
+| Volunteered data: stop if they say no | s.7(a) | Checks objections | Recording them |
+| Under 18: verifiable consent of a parent first | s.9(1), Rule 10 | Refuses without your source's verified guardian consent | Verifying age, identity and adulthood |
+| Same for an adult with a lawful guardian | s.9(1), Rule 11 | Checked when you declare `under_guardianship` | Verifying the guardian |
+| No tracking, behavioural monitoring or targeted ads at children | s.9(3) | Refuses them | Declaring uses honestly |
+| No processing harmful to a child's well-being | s.9(2) | Nothing | Judgement |
+| Exemptions for healthcare, schools, crèches, safety and others, with conditions | Rule 12, Fourth Schedule | `child_exemption` on a purpose | Being that kind of organisation and meeting the condition |
+| Accurate data when deciding about someone | s.8(3) | Holds declared decisions for a person (our choice; the Act has no right like GDPR Art. 22) | Accuracy |
+| Security safeguards: masking, access control, logs of access | s.8(5), Rule 6 | Access control, masking in the trail, audit trail | Encryption, backups, processor contracts |
+| Keep logs and data of processing at least one year | Rules 6(1)(e), 8(3) | The trail keeps records until you delete them | Not deleting early; keeping the data itself |
+| Erase when consent is withdrawn or the purpose ends, unless law requires keeping | s.8(7), 12(3); Rule 8 | Refuses use of a person marked restricted | Deleting, including in agent memory and at processors |
+| Large e-commerce, gaming and social media: erase after three years of inactivity, warn 48 hours before | Rule 8, Third Schedule | Nothing | All of it |
+| Breach: tell each person and the Board without delay, details to the Board within 72 hours | s.8(6), Rule 7 | The audit trail helps you find out what happened | Notifying (there is no small-breach threshold) |
+| Rights: access, correction, erasure, grievance (answer within 90 days at most), nomination | ss.11-14, Rule 14 | Nothing | All of it |
+| Publish a contact person | s.8(9), Rule 9 | Nothing | Publishing it |
+| Transfers abroad allowed unless restricted | s.16, Rule 15 | Refuses countries you list and categories you say must stay | Watching notifications (none restricted on 2027-01-02), government requirements about foreign states, and stricter sector laws |
+| Significant Data Fiduciaries: officer in India, auditor, yearly impact assessment, check algorithms, possible localisation | s.10, Rule 13 | `localised_categories` for localisation | Everything else |
+
+Penalties go up to 250 crore rupees for failing on security safeguards, 200
+crore for breach notices or children's duties, 150 crore for Significant Data
+Fiduciary duties and 50 crore for other breaches (Schedule). GDPR fines go up
+to EUR 20 million or 4% of worldwide turnover (Art. 83).
+
+Some processing is exempt from most duties (s.17), for example enforcing a
+legal claim, or data of people outside India handled under a contract with a
+foreign company. Marshal does not decide that.
+
+## Questions for a lawyer
+
+These are our readings, not settled points:
+
+- DPDP s.9(1) is applied to every basis for a child's data, not only consent.
+  In an emergency without a parent's consent, the call is held for a person
+  rather than refused.
+- A `child_exemption` lifts only what its Fourth Schedule condition mentions,
+  and never targeted advertising.
+
+<!-- file: docs/eu-ai-act.md -->
+
+# EU AI Act
+
+Checked on 2027-01-02. For people who are not lawyers. It is not legal advice.
+Marshal does not classify your system, does not assess conformity, and using it
+does not make anything compliant. It records what you declare and holds your
+agents to it. See the [index of laws](privacy-laws.md).
+
+Sources: [Regulation (EU) 2024/1689](https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng)
+as amended by [Regulation (EU) 2026/1744](https://eur-lex.europa.eu/eli/reg/2026/1744/oj/eng),
+read in the consolidated text of 27 July 2026.
+
+## Who it applies to
+
+- **Providers**: whoever develops an AI system or model, or has one developed,
+  and puts it on the EU market or into service under their own name, wherever
+  they are (Art. 2(1), 3(3)). If you build your own agent and run it under your
+  name, you are probably one.
+- **Deployers**: whoever uses an AI system under their own authority, if they
+  are in the EU, or if the system's output is used in the EU (Art. 2(1), 3(4)).
+- Also importers, distributors, product makers and authorised representatives.
+- Not: military, defence and national security; research only; personal,
+  non-professional use by an individual (Art. 2(3), (6), (10)). Open-source
+  systems are outside it unless high-risk, prohibited or covered by Art. 50
+  (Art. 2(12)). The GDPR applies alongside (Art. 2(7)).
+
+**A deployer can become the provider** of a high-risk system, with all its
+duties, by putting their own name on it, changing it substantially, or changing
+its purpose so that it becomes high-risk (Art. 25(1)). Giving a general chat
+system the job of screening job applicants is an example of the last.
+
+## What applies when
+
+| What | Applies from |
+|---|---|
+| Definitions, scope, AI literacy (Art. 4), most bans (Art. 5) | 2 February 2025 |
+| General-purpose AI models (Arts. 53-55), authorities, most penalties | 2 August 2025 |
+| Transparency (Art. 50) and the rest not listed here; fines for model providers (Art. 101) | 2 August 2026 |
+| Art. 50(2) marking, for generative systems already on the market before 2 August 2026 | 2 December 2026 (Art. 111(4)) |
+| The bans on non-consensual intimate images and child sexual abuse material (Art. 5(1)(ba), (bb)) | 2 December 2026 |
+| General-purpose models already on the market before 2 August 2025 | **2 August 2027, not yet** (Art. 111(3)) |
+| High-risk duties for Annex III uses (Arts. 6-27) | **2 December 2027, not yet** |
+| High-risk duties for products under Annex I | **2 August 2028, not yet** |
+| High-risk systems meant for public authorities that were already in use | **2 August 2030, not yet** (Art. 111(2)) |
+
+A high-risk system already on the market before its date is caught only if its
+design changes significantly afterwards (Art. 111(2)), apart from the public
+authority case.
+
+Registration (Art. 49), monitoring and incident reports (Arts. 72, 73) and the
+right to an explanation (Art. 86) have no date of their own, so on the text
+they date from 2 August 2026. They concern high-risk systems, whose rules start
+later; we read them as biting from then. Ask a lawyer.
+
+## Banned practices (Art. 5)
+
+In short: manipulating or deceiving people into significant harm; exploiting
+age, disability or hardship; social scoring; predicting crime from profiling
+alone; building face databases by untargeted scraping; reading emotions at work
+or school; guessing race, political views, union membership, religion, sex life
+or orientation from biometrics; live remote face identification in public for
+police; non-consensual intimate images; child sexual abuse material.
+
+Several have narrow exceptions (for example medical or safety reasons for
+emotion reading, and authorised police searches for face identification).
+**Marshal models none of them.** A use you declare as a banned practice is
+always refused.
+
+## Is it high-risk? (Art. 6, Annexes I and III)
+
+Yes if it is a safety component of, or is, a product under the laws in Annex I
+that needs third-party assessment, or if its purpose is listed in Annex III:
+biometrics (1); critical infrastructure (2); education (3); hiring and managing
+workers (4); public benefits, credit scoring, life and health insurance,
+emergency calls (5); law enforcement (6); migration and borders (7); courts and
+elections (8).
+
+An Annex III system is not high-risk if it poses no significant risk because it
+only (a) does a narrow procedural task, (b) improves a finished human activity,
+(c) spots deviations from earlier decisions without replacing human review, or
+(d) prepares for an assessment. **One that profiles people is always
+high-risk** (Art. 6(3)). The provider writes down the assessment and registers
+it (Art. 6(4), 49(2)).
+
+The Commission's classification guidelines were still a
+[draft](https://digital-strategy.ec.europa.eu/en/library/draft-commission-guidelines-classification-high-risk-ai-systems)
+when checked.
+
+## Duties and what Marshal does
+
+"Provider" and "deployer" say who carries the duty. High-risk rows are **not in
+force yet**.
+
+| What it asks | Article | Who | What Marshal does | What remains for you |
+|---|---|---|---|---|
+| Support your staff's AI literacy | 4 | Both | Records your note | Training |
+| No banned practices | 5 | Everyone | Refuses every call of a use you declare banned | Knowing whether a use is banned |
+| Risk management, data governance, technical documentation | 9-11 | Provider, high-risk | Nothing | All of it |
+| The system records events automatically over its life | 12 | Provider, high-risk | Records each guarded tool and model decision | The system's other events; for remote identification also the period of use, database, matched input and who verified (12(3)) |
+| Instructions for use | 13 | Provider, high-risk | Nothing | Writing them |
+| Humans can oversee, override and stop | 14 | Provider, high-risk | Holds `decision_tools` for a person; a stop switch that is checked on every call, and again after approval | Reviewers who understand it and can disagree |
+| Two people confirm a remote biometric identification before acting on it (some police, migration and border uses are excepted by law) | 14(5) | Provider, Annex III 1(a) | `TwoPersonApprovalHandler`: two different named overseers | Their competence. Marshal asks for two even where the exception might apply |
+| Accuracy, robustness, cybersecurity | 15 | Provider, high-risk | Access control, checks against injected instructions, tamper-evident trail | Accuracy testing and the rest of security |
+| Provider's other duties, including keeping logs six months | 16-21 | Provider, high-risk | Keeps the trail until you delete it | Quality system, conformity assessment, CE marking, registration |
+| Importers and distributors check before supplying | 23, 24 | Importer, distributor | Nothing | All of it |
+| Use it as instructed | 26(1) | Deployer | Can enforce limits you write as policy | Following the instructions |
+| Name competent, trained, authorised overseers | 26(2) | Deployer | Refuses to start without a named one | Choosing and training them; Marshal checks their names only with two-person approval |
+| Relevant, representative input data | 26(4) | Deployer | Nothing | All of it |
+| Monitor, suspend, tell the provider and authority | 26(5) | Deployer | Stop switch; `record_incident` | Watching, deciding and telling them |
+| Keep logs at least six months | 26(6) | Deployer | Requires a durable sink and a stated retention of 184 days or more | Not deleting early. Marshal cannot see a later deletion, except that archives and anchors show gaps |
+| Tell workers and their representatives first | 26(7) | Deployer, employer | Records your note | Telling them |
+| Public authorities register and use only registered systems | 26(8), 49(3) | Deployer | Records your note | Registering |
+| Tell people a high-risk system helps decide about them | 26(11) | Deployer | Records your note | Telling them |
+| Fundamental rights impact assessment before first use | 27 | Public bodies, private providers of public services, credit scoring and life/health insurance pricing | Records your reference | The assessment and notifying the authority |
+| Impact assessment using the provider's instructions; court or similar authorisation for identifying people in footage after the event | 26(9), (10) | Deployer | Records your assessment reference; nothing for 26(10) | All of it |
+| Register the system | 49(1), (2) | Provider | Records your note | Registering |
+| Tell people they are talking to an AI, unless obvious | 50(1) | Provider | Refuses the tools you list until the app states the notice was given | Showing it, clearly and accessibly (50(5)) |
+| Mark generated content machine-readably | 50(2) | Provider | Same, with `content_marked` | Marking it. Marshal does not mark anything |
+| Tell people exposed to emotion recognition or biometric categorisation | 50(3) | Deployer | Same, with `emotion_or_biometric` | Telling them |
+| Disclose deep fakes, and AI text published on matters of public interest (unless a person reviews it and takes editorial responsibility) | 50(4) | Deployer | Same, with `deep_fake`, `public_interest_text` | The label |
+| Post-market monitoring | 72 | Provider, high-risk | Supplies records | The plan and analysis |
+| Report serious incidents: 15 days at most, 10 for a death, 2 for some | 73 | Provider (26(5) for deployers) | Deadlines and a draft report ([audit and compliance](audit-and-compliance.md)) | Deciding and reporting |
+| Explain a significant decision to the person who asks | 86 | Deployer, Annex III except point 2 | The trail shows who approved what | Explaining the system's role |
+| Documentation, copyright policy, training data summary; more for systemic risk | 53-55 | General-purpose model provider | Nothing | All of it |
+
+## Fines and authorities
+
+Banned practices: up to EUR 35 million or 7% of worldwide turnover. Breaking
+the duties of providers, importers, distributors, deployers or Art. 50: up to
+EUR 15 million or 3%. Misleading authorities: EUR 7.5 million or 1% (Art. 99;
+the higher figure applies, except that small and medium firms get the lower).
+Model providers: 3% or EUR 15 million (Art. 101). Each country names its own
+market surveillance authority (Art. 70); the Commission's AI Office oversees
+general-purpose models (Art. 88). People may complain to the authority (Art. 85).
+
+## How to use it
+
+[examples/eu_ai_act.yaml](../examples/eu_ai_act.yaml) declares each AI use.
+
+```python
+from marshal_ai.approvals import ApprovalQueue, QueuedApprovalHandler
+from marshal_ai import (Quarantine, SQLiteAuditSink,
+                        ToolGuard, ai_notices, ai_use_report, load_policies,
+                        render_ai_use_report_markdown)
+
+sink, stop = SQLiteAuditSink("audit.db"), Quarantine("quarantine.db")
+approvals = QueuedApprovalHandler(ApprovalQueue("approvals.db"), wait_seconds=600)
+loaded = load_policies("eu_ai_act.yaml", audit_sink=sink)
+loaded.ai_act.start("cv-screener", audit_sink=sink, stop=stop, approvals=approvals)
+guard = ToolGuard(tool=reject_candidate, policy=loaded.tool_policy,
+                  approval_handler=approvals, audit_sink=sink)
+
+with ai_notices("ai_interaction"):
+    ...  # guarded calls that reach a person
+
+report = ai_use_report(loaded.ai_act, sink.all_entries())
+print(render_ai_use_report_markdown(report))
+```
+
+- Every agent that uses these policies must be declared, or it is refused.
+- A high-risk use is refused until `start()` succeeds, in each process. Give the
+  guards the same sink and approval handler you gave `start()`; Marshal cannot
+  check that.
+- `stop.quarantine("agent", "cv-screener", "reason", "you")` stops it.
+- `start()` refuses automatic approval, but cannot tell whether your own
+  approval handler really asks a person.
+- Do not run these guards in shadow mode: nothing is refused there.
+- Retrieval is not covered by `{type: ai_act}`; only tool and model calls are.
+- For GDPR as well, put both sections in one file and use both wrappers.
+
+## Guidance, not law
+
+Non-binding, and read by us only as far as noted:
+
+- [Banned practices guidelines](https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-prohibited-artificial-intelligence-ai-practices-defined-ai-act)
+  (February 2025); a draft addition on the two new bans is out for comment
+  until 8 January 2027.
+- [AI system definition guidelines](https://digital-strategy.ec.europa.eu/en/library/commission-publishes-guidelines-ai-system-definition-facilitate-first-ai-acts-rules-application)
+  (February 2025).
+- [Transparency guidelines](https://digital-strategy.ec.europa.eu/en/policies/guidelines-ai-transparency-obligations)
+  and a voluntary [code of practice on AI-generated content](https://digital-strategy.ec.europa.eu/en/policies/code-practice-ai-generated-content)
+  (June 2026).
+- A draft of September 2025 on serious incidents reads a deployer's
+  "immediately" as within 24 hours.
+
+## Questions for a lawyer
+
+These are our readings, not settled points:
+
+- Are you the provider, the deployer or both? (Art. 25)
+- Is your software an "AI system" at all (Art. 3(1)), and which risk class?
+- Arts. 49, 72, 73 and 86 are read as starting with the high-risk rules.
+- Art. 14 is a design duty on the provider; holding particular tool calls for a
+  person is how you may meet it, not something the Act lists.
+- "At least six months" is taken as 184 days. Data protection law may require
+  a different period (Art. 26(6)).
+- The Art. 14(5) exception for law enforcement, migration, border and asylum is
+  not built.

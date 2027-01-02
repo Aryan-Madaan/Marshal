@@ -74,11 +74,14 @@ register_entry_type("heartbeat", HeartbeatEntry)
 
 
 def record_heartbeat(sink: AuditSink, agent_id: str, ok: bool = True) -> None:
+    """Write that an agent is alive, so `assess` can notice when it goes quiet."""
     sink.write(HeartbeatEntry(timestamp=time.time(), principal_id=agent_id, ok=ok))
 
 
 @dataclass(frozen=True)
 class HealthThresholds:
+    """The error and latency levels at which `assess` warns or fails."""
+
     min_samples: int = 5
     warn_error_rate: float = 0.10
     fail_error_rate: float = 0.25
@@ -91,6 +94,8 @@ class HealthThresholds:
 
 @dataclass(frozen=True)
 class HealthReport:
+    """How one tool, model, agent or task has been doing, from the audit trail."""
+
     subject_kind: str  # "tool" | "model" | "agent" | "task"
     subject: str
     status: str
@@ -268,6 +273,7 @@ def _rate_label(kind: str) -> str:
 
 
 def render_health_markdown(reports: list[HealthReport]) -> str:
+    """The reports from `assess` as a Markdown table."""
     lines = ["| Status | Kind | Subject | Calls | Errors | p95 ms | Denials | Why |", "|---|---|---|---|---|---|---|---|"]
     for r in reports:
         rate = f"{r.error_rate:.0%}" if r.error_rate is not None else "-"

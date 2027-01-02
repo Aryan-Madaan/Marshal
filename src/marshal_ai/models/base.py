@@ -29,12 +29,16 @@ class ModelCallRequest:
 
 @dataclass(frozen=True)
 class ModelDecision:
+    """What a `ModelPolicy` answers: allow or deny, and which real model to use."""
+
     outcome: str  # "allow" | "deny"
     resolved_model: Optional[str]
     reason: str
 
 
 class ModelCallDenied(Exception):
+    """Raised when a model call is refused."""
+
     def __init__(self, logical_name: str, reason: str) -> None:
         self.logical_name = logical_name
         self.reason = reason

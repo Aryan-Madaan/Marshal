@@ -29,6 +29,9 @@ class ToolCallRequest:
 
 @dataclass(frozen=True)
 class ToolDecision:
+    """What a `ToolPolicy` answers about one call: allow, deny or
+    require_approval, and why."""
+
     outcome: str  # "allow" | "deny" | "require_approval"
     reason: str
 
