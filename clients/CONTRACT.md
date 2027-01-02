@@ -16,8 +16,9 @@ can't drift apart between languages. Every client must pass
 | `reportUsage` | `POST /v1/models/usage` `{principal, model, prompt_tokens, completion_tokens}` | none |
 | `reportModel` | `POST /v1/models/outcome` `{principal, model, success, latency_ms, error}` | none |
 
-All but the last three also take `on_behalf_of` (list), `context` (object)
-and every call takes `run_id`. Send a field only when the caller set it.
+Every call takes `run_id` and `on_behalf_of` (list). All but `reportUsage` and
+`reportModel` also take `context` (object). Send a field only when the caller
+set it.
 `error` is the error's type name, never its message.
 
 `guard` ties the tool calls together, and is what most people should use:
@@ -27,8 +28,9 @@ result, return the checked result. Names follow each language's habits.
 ## Rules
 
 1. **Only HTTP 200 with a JSON object whose `decision` is the exact string
-   `"allow"` means go.** Any other status, a redirect, a timeout, a refused
-   connection, a wrong content, a missing field or `"Allow"` means no. For
+   `"allow"`, under the exact key `"decision"`, means go.** Any other status, a
+   redirect, a timeout, a refused connection, a wrong content, a missing field
+   or `"Allow"` means no. For
    `resolveModel`, `model` must also be a non-empty string. For
    `checkResult`, `result` must be present.
 2. **The function never runs before `allow`,** and never runs twice. No
@@ -47,6 +49,8 @@ result, return the checked result. Names follow each language's habits.
    (`localhost`, `127.0.0.0/8`, `::1`), unless the caller opts in by name.
 6. **Bounds:** a total timeout per request (default 5 s), and at most 1 MiB
    of reply. Cancelling the caller's context cancels the request.
+   The service refuses a request over 256 KiB, so a larger tool result is
+   withheld after the tool has run: have tools return less, or a reference.
 7. **No dependencies** beyond the standard library where that is realistic.
 8. **Speed:** reuse connections when the server allows it. Never add a call
    the caller didn't need.

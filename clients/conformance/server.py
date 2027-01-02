@@ -31,6 +31,8 @@ def _allow(**more):
 # path -> (status, headers, body). Every one of them must be treated as "no".
 FAULTS = {
     "/wrong-case": (200, {}, _allow(decision="Allow")),
+    # Some JSON libraries match names whatever their case.
+    "/wrong-key-case": (200, {}, b'{"Decision": "allow", "model": "m", "result": 1}'),
     "/not-a-string": (200, {}, _allow(decision=True)),
     "/missing-decision": (200, {}, b'{"reason": "x"}'),
     "/array": (200, {}, b'["allow"]'),

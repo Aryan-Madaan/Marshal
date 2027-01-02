@@ -162,3 +162,45 @@ jobs:
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           advanced-security: false
+
+  clients:
+    name: clients (Node ${{ matrix.node }}, Go ${{ matrix.go }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { node: "20", go: "1.26" }
+          - { node: "22", go: "1.27" }
+          - { node: "24", go: "1.27" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false
+      - run: uv sync --locked --extra dev --python 3.13
+      - name: TypeScript
+        working-directory: clients/typescript
+        run: npm ci && npm test
+        env:
+          MARSHAL_PYTHON: ${{ github.workspace }}/.venv/bin/python
+      - name: Go
+        working-directory: clients/go
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race -count=1 ./...
+        env:
+          MARSHAL_PYTHON: ${{ github.workspace }}/.venv/bin/python
+          GOTOOLCHAIN: local

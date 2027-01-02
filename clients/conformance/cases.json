@@ -24,7 +24,7 @@
   ],
   "faults": {
     "about": "With base address `fault_url` + path and a 2 second timeout, authorize, checkResult and resolveModel must all say no, and guard must not run its function. Afterwards GET `fault_url`/redirected must answer 0.",
-    "paths": ["/wrong-case", "/not-a-string", "/missing-decision", "/array", "/not-json", "/empty", "/created", "/server-error", "/unauthorized", "/redirect", "/too-big", "/slow", "/cut-off", "/unknown-decision"]
+    "paths": ["/wrong-case", "/wrong-key-case", "/not-a-string", "/missing-decision", "/array", "/not-json", "/empty", "/created", "/server-error", "/unauthorized", "/redirect", "/too-big", "/slow", "/cut-off", "/unknown-decision"]
   },
   "construction": {
     "about": "Creating a client must fail for these addresses, unless the plain-HTTP option is set for the first two.",
