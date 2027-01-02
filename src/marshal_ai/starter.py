@@ -527,20 +527,38 @@ def _ask_budget() -> tuple[Optional[float], dict[str, tuple[float, float]]]:
     return budget, {} if completion is None else {model: (prompt, completion)}
 
 
-def _next_steps(path: str, tools: dict[str, frozenset[str]], has_models: bool) -> str:
-    shown = repr(path)
-    example = next(iter(tools))
-    snippet = [
-        "from marshal_ai import JSONLAuditSink, Principal, SQLiteState, ToolGuard, load_policies",
+def _snippet(path: str, tools: dict[str, frozenset[str]], trail: str = "audit.jsonl",
+             quarantine: Optional[str] = None) -> list[str]:
+    """The code that puts a starter policy in front of the agent's tools. With
+    `quarantine`, agents listed in that file are refused."""
+    sink = "SQLiteAuditSink" if trail.endswith(".db") else "JSONLAuditSink"
+    names = [sink, "Principal", "SQLiteState", "ToolGuard", "load_policies"]
+    stop = []
+    policy = "policies.tool_policy"
+    if quarantine:
+        names += ["Quarantine", "QuarantineToolPolicy"]
+        stop = [
+            "# agents that `marshal-ai defend` stopped are refused",
+            f"policy = QuarantineToolPolicy(policies.tool_policy, Quarantine({quarantine!r}, audit_sink=log))",
+        ]
+        policy = "policy"
+    return [
+        f"from marshal_ai import {', '.join(sorted(names))}",
         f"RISK_TIERS = {risk_tiers(tools)!r}",
-        'log = JSONLAuditSink("audit.jsonl")  # a record of everything the agent tried',
+        f"log = {sink}({trail!r})  # a record of everything the agent tried",
         'state = SQLiteState("marshal-state.db")  # keeps the limits when your program restarts',
-        f"policies = load_policies({shown}, state=state, audit_sink=log)  # load once; all your tools share it",
+        f"policies = load_policies({path!r}, state=state, audit_sink=log)  # load once; all your tools share it",
+        *stop,
         "# conversation_id: the same for a whole conversation (the limits are counted per conversation).",
         "def run_tool(conversation_id, function, name, arguments):",
-        "    guard = ToolGuard(function, policy=policies.tool_policy, tool_name=name, audit_sink=log)",
+        f"    guard = ToolGuard(function, policy={policy}, tool_name=name, audit_sink=log)",
         '    return guard.call(Principal(conversation_id), arguments, risk_tier=RISK_TIERS.get(name, "unlisted"))',
     ]
+
+
+def _next_steps(path: str, tools: dict[str, frozenset[str]], has_models: bool) -> str:
+    example = next(iter(tools))
+    snippet = _snippet(path, tools)
     command = ["python", "-m", "marshal_ai.cli", "redteam", shlex.quote(path)]
     command += [f"--{k.replace('_', '-')}={shlex.quote(v)}" for k, v in _targets(tools).items()]
     lines = [

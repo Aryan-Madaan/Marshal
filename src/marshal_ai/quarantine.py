@@ -13,6 +13,9 @@ agents.
     ...
     q.release("tool", "wire_transfer", by="oncall@company", reason="fix deployed")
 
+    # or everything at once (`marshal-ai stop` / `marshal-ai resume`):
+    q.quarantine("all", "everything", reason="INC-43", by="oncall@company")
+
 Detection without a way to act is half a control. Every other policy
 decides from rules written ahead of time; this one lets a human change
 the answer *right now*, during an incident, without a deploy: stop one
@@ -29,7 +32,10 @@ deployment from being routed to. Three properties:
 
 Subjects: `"tool"` (by tool name; MCP tools by bare name), `"agent"` (by
 principal id — the actor, or anyone in its delegation chain), and
-`"model"` (a logical name or a resolved deployment).
+`"model"` (a logical name or a resolved deployment), and `"all"`, whose only
+name is `"everything"`: every tool and model behind these policies. A call
+waiting for a person's approval is checked again when the answer comes.
+Document search isn't covered: put it behind a tool to stop it here.
 """
 
 from __future__ import annotations
@@ -58,8 +64,9 @@ from marshal_ai.tools import (
     ToolPolicyWrapper,
 )
 
-Kind = Literal["tool", "agent", "model"]
-_KINDS = ("tool", "agent", "model")
+Kind = Literal["tool", "agent", "model", "all"]
+_KINDS = ("tool", "agent", "model", "all")
+EVERYTHING = "everything"
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS quarantine (
@@ -116,6 +123,8 @@ class Quarantine:
     def _act(self, action: str, kind: str, name: str, reason: str, by: str) -> None:
         if kind not in _KINDS:
             raise ValueError(f"kind must be one of {_KINDS}")
+        if kind == "all" and name != EVERYTHING:
+            raise ValueError(f"the only name for kind 'all' is {EVERYTHING!r}")
         if not name or not by or not reason:
             raise ValueError("name, by and reason are all required — the audit trail records who acted and why")
         now = time.time()
@@ -188,7 +197,13 @@ def _agents(principal: Principal) -> list[str]:
     return [principal.id, *principal.delegation_chain]
 
 
+def _stopped(quarantine: Quarantine, principal: Principal) -> Optional[QuarantineRecord]:
+    return quarantine.lookup("all", [EVERYTHING]) or quarantine.lookup("agent", _agents(principal))
+
+
 def _blocked(record: QuarantineRecord) -> str:
+    if record.kind == "all":
+        return f"everything is stopped: {record.reason}"
     # No agent or operator ids: this text is audited, and a pseudonymizing
     # sink can't rewrite free text. The quarantine entry says who and by whom.
     what = "agent" if record.kind == "agent" else f"{record.kind} {record.name!r}"
@@ -204,17 +219,19 @@ class QuarantineToolPolicy(ToolPolicyWrapper):
         super().__init__(base)
         self._quarantine = quarantine
 
-    def evaluate(self, request: ToolCallRequest) -> ToolDecision:
+    def stopped(self, request: ToolCallRequest) -> Optional[str]:
         try:
             record = (
-                self._quarantine.lookup("tool", [request.tool_name])
-                or self._quarantine.lookup("agent", _agents(request.principal))
+                _stopped(self._quarantine, request.principal)
+                or self._quarantine.lookup("tool", [request.tool_name])
             )
         except QuarantineUnavailable as exc:
-            return ToolDecision("deny", f"quarantine store unavailable ({exc}) — failing closed")
-        if record is not None:
-            return ToolDecision("deny", _blocked(record))
-        return self._base.evaluate(request)
+            return f"quarantine store unavailable ({exc}) — failing closed"
+        return _blocked(record) if record is not None else super().stopped(request)
+
+    def evaluate(self, request: ToolCallRequest) -> ToolDecision:
+        reason = self.stopped(request)
+        return ToolDecision("deny", reason) if reason is not None else self._base.evaluate(request)
 
 
 class QuarantineModelPolicy(ModelPolicyWrapper):
@@ -231,7 +248,7 @@ class QuarantineModelPolicy(ModelPolicyWrapper):
 
     def resolve(self, request: ModelCallRequest) -> ModelDecision:
         try:
-            record = self._quarantine.lookup("agent", _agents(request.principal)) or self._quarantine.lookup(
+            record = _stopped(self._quarantine, request.principal) or self._quarantine.lookup(
                 "model", [request.logical_name]
             )
             if record is not None:
@@ -253,6 +270,8 @@ class QuarantineModelPolicy(ModelPolicyWrapper):
 
     def fallback_chain(self, request: ModelCallRequest) -> list[str]:
         try:
+            if _stopped(self._quarantine, request.principal):
+                return []
             return [m for m in self._base.fallback_chain(request) if self._clear(m)]
         except QuarantineUnavailable:
             return []

@@ -82,6 +82,7 @@ from marshal_ai.flow import (
 from marshal_ai.egress import EgressAllowlist, EgressEntry, EgressPolicy
 from marshal_ai.runs import AgentRun, RunEntry, agent_run, current_run_id, run_summary, run_timeline
 from marshal_ai.privacy import PseudonymizingAuditSink
+from marshal_ai.project import Project, StartEntry, load_project
 from marshal_ai.quarantine import Quarantine, QuarantineEntry, QuarantineModelPolicy, QuarantineToolPolicy
 from marshal_ai.health import (
     HealthReport,
@@ -181,7 +182,10 @@ __all__ = [
     "JSONLAuditSink",
     "LoadedPolicies",
     "PolicyConfigError",
+    "Project",
+    "StartEntry",
     "load_policies",
+    "load_project",
     "register_builder",
     "Document",
     "RetrievalGuard",

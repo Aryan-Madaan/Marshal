@@ -340,6 +340,17 @@ class ToolGuard:
                     would_redact_fields=would_redact_fields,
                 )
                 raise ToolCallDenied(request.tool_name, "approval declined")
+            # The answer may have taken hours. A stop made meanwhile wins over it.
+            try:
+                stopped = self._policy.stopped(request)
+            except Exception as exc:
+                stopped = f"policy error ({type(exc).__name__}) — failing closed"
+            if stopped is not None:
+                self._audit(
+                    request, redacted, "deny", stopped, approved_by=None,
+                    would_redact_fields=would_redact_fields,
+                )
+                raise ToolCallDenied(request.tool_name, stopped)
             try:
                 approver = self._approval_handler.approved_by(request)
             except Exception:

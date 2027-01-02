@@ -193,6 +193,11 @@ def cmd_quarantine(args: argparse.Namespace) -> None:
                 print(_terminal_safe(f"{r.kind:<6} {r.name}  by {r.by}  since "
                                      f"{datetime.fromtimestamp(r.since, tz=timezone.utc):%Y-%m-%d %H:%M} UTC  — {r.reason}"))
             return
+        if args.action == "history":
+            for h in q.history():
+                print(_terminal_safe(f"{datetime.fromtimestamp(h['at'], tz=timezone.utc):%Y-%m-%d %H:%M:%S} UTC  "
+                                     f"{h['action']:<10} {h['kind']} {h['name']}  by {h['by']}  — {h['reason']}"))
+            return
         if not (args.kind and args.name and args.by and args.reason):
             raise SystemExit("add/release need: <kind> <name> --as <you> --reason <why>")
         try:
@@ -205,6 +210,75 @@ def cmd_quarantine(args: argparse.Namespace) -> None:
         print(_terminal_safe(f"{args.action}: {args.kind} {args.name}"))
     finally:
         q.close()
+
+
+def cmd_switch(args: argparse.Namespace) -> None:
+    """`stop` and `resume`: everything that checks one quarantine database."""
+    import getpass
+
+    from marshal_ai.quarantine import EVERYTHING, Quarantine
+    from marshal_ai.setup_guide import _inside, find_settings, load_settings
+
+    audit = args.audit
+    if args.path is None:
+        name = find_settings()
+        settings = load_settings(name) if name else {"quarantine": None}
+        args.path = settings["quarantine"]
+        if args.path is None:
+            _cannot_run("which agents? Name the quarantine database they check: "
+                        f"marshal-ai {args.command} quarantine.db")
+        trail = settings["trails"].get("app")
+        if audit is None and trail and _inside(trail) and Path(trail).is_file():
+            audit = trail
+    if not Path(args.path).is_file():
+        _cannot_run(f"NOTHING WAS CHANGED: there is no {args.path} here, so no agent is checking it.")
+    by = args.by or getpass.getuser()
+    q = Quarantine(args.path)
+    try:
+        if args.command == "stop":
+            q.quarantine("all", EVERYTHING, reason=args.reason or "stopped by hand", by=by)
+        else:
+            try:
+                q.release("all", EVERYTHING, by=by, reason=args.reason or "resumed by hand")
+            except KeyError:
+                _cannot_run(f"{args.path} is not stopped, so there is nothing to resume.")
+        last = q.history()[-1]
+        left = len(q.active())
+    finally:
+        q.close()
+    where = _terminal_safe(str(Path(args.path).resolve()))
+    if args.command == "stop":
+        print(f"STOPPED. Every agent that checks {where} is now refused its tools and models.\n"
+              "An action already running is not interrupted, and agents that don't check this file are not affected.\n"
+              "To start again: marshal-ai resume")
+    else:
+        print(f"RESUMED. Agents that check {where} can work again.")
+        if left:
+            print(f"{left} tool(s), agent(s) or model(s) are still stopped one by one: marshal-ai quarantine list ...")
+    print(f"Recorded as done by {_terminal_safe(by)}. See it: marshal-ai quarantine history {where}")
+    if audit:
+        from marshal_ai.quarantine import QuarantineEntry
+
+        # The stop has already taken effect; a trail that can't be written must not hide that.
+        try:
+            _open_sink(audit).write(QuarantineEntry(last["at"], by, last["action"], "all", EVERYTHING, last["reason"]))
+        except Exception as exc:
+            _cannot_run(f"But it could not be written to the audit trail {audit} ({type(exc).__name__}).")
+
+
+def cmd_about(args: argparse.Namespace) -> None:
+    from marshal_ai import __version__
+    from marshal_ai.project import code_fingerprint, install_source
+
+    source = install_source()
+    print(f"Marshal {__version__}")
+    print(_terminal_safe(f"Installed from:    {source.get('url', 'not recorded (a package index, or a plain copy)')}"))
+    if "commit" in source:
+        print(_terminal_safe(f"Commit:            {source['commit']}"))
+    print(f"Code fingerprint:  {code_fingerprint()}")
+    print("The real project:  https://github.com/Aryan-Madaan/marshal")
+    print("\nA malicious copy could print anything here. To be sure, check it before you run it:\n"
+          "https://github.com/Aryan-Madaan/marshal/blob/master/docs/verify.md")
 
 
 def _grant_constraints(args: argparse.Namespace) -> dict:
@@ -367,8 +441,14 @@ def cmd_defend(args: argparse.Namespace) -> None:
     from marshal_ai.findings import VendorAlert
     from marshal_ai.logs import _looks_like_logs, read_logs
     from marshal_ai.quarantine import Quarantine
+    from marshal_ai.setup_guide import no_trail_message, nothing_recorded
 
     paths = _labelled_trails(args.trails)
+    # Run without naming a trail: one that never recorded anything must not read as "all quiet".
+    silent = args.from_settings and all(nothing_recorded(p) for p in paths.values())
+    if silent and not (paths and args.alerts and Path(args.alerts).exists()):
+        _print_safe_lines(no_trail_message(paths))
+        raise SystemExit(2)
     if args.contain and not args.quarantine:
         _cannot_run("--contain needs --quarantine <the database your agents check>")
     # A mistyped path must not quarantine into a file nobody checks.
@@ -427,7 +507,9 @@ def cmd_defend(args: argparse.Namespace) -> None:
         for label, entries in trails.items():
             if label and label not in logs:
                 _print_safe_lines(f"Read {label}: {len(entries)} entries.")
-        if trails:
+        if silent:
+            _print_safe_lines(no_trail_message(paths))
+        elif trails:
             _print_safe_lines(render_defense_report(detections, actions, args.quarantine or "quarantine.db"))
         if closed:
             print(f"Left out: {closed} alert(s) the vendor marks resolved, suppressed, archived, muted or passed.")
@@ -672,7 +754,8 @@ def cmd_init(args: argparse.Namespace) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="marshal-ai", formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="Security for AI agents. New here? Run these in order:\n"
+        description="Security for AI agents. New here? Run `marshal-ai` with nothing after it for a guided setup.\n"
+                    "Or run these in order:\n"
                     "  marshal-ai scan .               what is already wrong in this project\n"
                     "  marshal-ai init policies.yaml   write safety rules by answering questions\n"
                     "  marshal-ai defend audit.db      what is attacking, from your agents' audit trail",
@@ -724,8 +807,20 @@ def build_parser() -> argparse.ArgumentParser:
     approvals_parser.add_argument("--note", default=None, help="Optional note recorded with the decision")
     approvals_parser.set_defaults(func=cmd_approvals)
 
+    for command, text in (("stop", "STOP EVERYTHING: refuse every tool and model to all agents, now"),
+                          ("resume", "Undo `stop`")):
+        switch = subparsers.add_parser(command, help=text)
+        switch.add_argument("path", nargs="?", help="The quarantine database your agents check; "
+                                                    "default: the one in marshal.yaml")
+        switch.add_argument("--reason", help="Why (recorded)")
+        switch.add_argument("--as", dest="by", help="Who is acting (recorded); default: your user name")
+        switch.add_argument("--audit", help="Also write it to this audit trail; default: the one in marshal.yaml")
+        switch.set_defaults(func=cmd_switch)
+
+    subparsers.add_parser("about", help="Which copy of Marshal this is").set_defaults(func=cmd_about)
+
     q_parser = subparsers.add_parser("quarantine", help="Quarantine or release a tool, agent or model")
-    q_parser.add_argument("action", choices=["add", "release", "list"])
+    q_parser.add_argument("action", choices=["add", "release", "list", "history"])
     q_parser.add_argument("path", help="Path to the Quarantine database")
     q_parser.add_argument("kind", nargs="?", choices=["tool", "agent", "model"])
     q_parser.add_argument("name", nargs="?")
@@ -779,11 +874,12 @@ def build_parser() -> argparse.ArgumentParser:
     h_parser.set_defaults(func=cmd_health)
 
     d_parser = subparsers.add_parser("defend", help="Find attacks in audit trails, exported logs and cloud alerts")
-    d_parser.add_argument("trails", nargs="+", metavar="[name=]path",
-                          help="Audit trails (.jsonl or .db); exported log and alert files or folders; - for stdin")
-    d_parser.add_argument("--window", type=float, default=900.0, help="Trailing window in seconds (default 900)")
+    d_parser.add_argument("trails", nargs="*", metavar="[name=]path",
+                          help="Audit trails (.jsonl or .db); exported log and alert files or folders; - for stdin; "
+                               "default: those in marshal.yaml")
+    d_parser.add_argument("--window", type=float, help="Trailing window in seconds (default 900)")
     d_parser.add_argument("--quarantine", help="Quarantine database; without --contain, only preview")
-    d_parser.add_argument("--contain", choices=["low", "medium", "high", "critical"],
+    d_parser.add_argument("--contain", choices=["off", "low", "medium", "high", "critical"],
                           help="Quarantine agents found at this severity or above")
     d_parser.add_argument("--alerts", help="Record the findings in this AlertManager database")
     d_parser.add_argument("--never", action="append", default=[], metavar="agent:ID", help="Never contain (repeatable)")
@@ -811,13 +907,13 @@ def build_parser() -> argparse.ArgumentParser:
     v_parser.set_defaults(func=cmd_verify)
 
     r_parser = subparsers.add_parser("redteam", help="Run the deterministic attack battery against a policy file")
-    r_parser.add_argument("path", help="policies.yaml / .json")
+    r_parser.add_argument("path", nargs="?", help="policies.yaml / .json; default: the one in marshal.yaml")
     r_parser.add_argument("--send-external")
     r_parser.add_argument("--read-untrusted")
     r_parser.add_argument("--read-private")
     r_parser.add_argument("--destructive")
-    r_parser.add_argument("--destructive-tier", default="high")
-    r_parser.add_argument("--default-tier", default="low")
+    r_parser.add_argument("--destructive-tier", help="default: high")
+    r_parser.add_argument("--default-tier", help="default: low")
     r_parser.set_defaults(func=cmd_redteam)
 
     p_parser = subparsers.add_parser("replay", help="What a changed policy file would do to recorded traffic")
@@ -863,7 +959,21 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv and sys.stdin.isatty() and sys.stdout.isatty():
+        from marshal_ai.setup_guide import run
+
+        run()
+        return
     args = parser.parse_args(argv)
+    if args.command in ("scan", "defend", "redteam"):
+        from marshal_ai.config import PolicyConfigError
+        from marshal_ai.setup_guide import apply_settings
+
+        try:
+            apply_settings(args)
+        except PolicyConfigError as exc:
+            _cannot_run(" ".join(str(exc).split()))
     args.func(args)
 
 

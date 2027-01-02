@@ -66,6 +66,14 @@ class ToolPolicy(ABC):
     @abstractmethod
     def evaluate(self, request: ToolCallRequest) -> ToolDecision: ...
 
+    def stopped(self, request: ToolCallRequest) -> Optional[str]:
+        """Called once more when a person approves a call, which may be long
+        after `evaluate`: a reason to refuse it after all, or None. For
+        emergency stops only, so it must not count against any limit.
+        Default: ask a wrapped `_base` policy, if any."""
+        base = getattr(self, "_base", None)
+        return base.stopped(request) if isinstance(base, ToolPolicy) else None
+
     def redact_arguments(self, request: ToolCallRequest) -> dict[str, Any]:
         """Called before arguments are written to the audit trail or shown
         to an approver. Default: no redaction. Override, or wrap with

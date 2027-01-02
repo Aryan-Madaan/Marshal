@@ -114,7 +114,7 @@ _FIRST_STEP = {
     "ssh": "on that server, lock the account's password (sudo passwd -l <user>), remove keys you do not know "
            "from its authorized_keys and end its sessions",
 }
-_BY_QUARANTINE = re.compile(r"""(?:agent|tool '[^'\\]*'|tool "[^"\\]*") is quarantined: """)
+_BY_QUARANTINE = re.compile(r"""(?:agent|tool '[^'\\]*'|tool "[^"\\]*") is quarantined: |everything is stopped: """)
 _PSEUDONYM = re.compile(r"p-[0-9a-f]{32}\Z")
 
 # Prefixes of the reasons Marshal's own data-protection policies write.
