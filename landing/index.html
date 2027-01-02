@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Marshal — the model call is the transfer</title>
-<meta name="description" content="Marshal is governance for AI systems: permission-aware retrieval, tool-call approval, model routing with budgets, cross-border data residency and retention control, and one audit trail across all of it — enforced in code.">
+<title>Marshal: open-source security for AI agents</title>
+<meta name="description" content="Marshal is the open-source security framework for AI agents. See what your agents do, stop what they shouldn't, and prove it afterwards. Free, and it runs in your cloud or on your own servers.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 48 56%22><rect width=%2248%22 height=%2256%22 fill=%22%2315171a%22/><path d=%22M24 4 L42 11 V28 C42 40 33 47 24 51 C15 47 6 40 6 28 V11 Z%22 fill=%22none%22 stroke=%22%23c4972f%22 stroke-width=%223%22/></svg>">
 <style>
 
@@ -629,8 +629,8 @@
       MARSHAL
     </a>
     <nav>
-      <a href="#checkpoint">the checkpoint</a>
-      <a href="#code">the code</a>
+      <a href="#start">start</a>
+      <a href="#jurisdictions">data protection</a>
       <a href="https://github.com/Aryan-Madaan/Marshal" target="_blank" rel="noopener">github ↗</a>
     </nav>
   </div>
@@ -643,16 +643,99 @@
       <path d="M24 4 L42 11 V28 C42 40 33 47 24 51 C15 47 6 40 6 28 V11 Z" stroke="currentColor" stroke-width="1.4"/>
       <path d="M24 14 V44" stroke="currentColor" stroke-width="0.7"/>
     </svg>
-    <p class="eyebrow">Governance for AI systems · enforced in code</p>
-    <h1 class="headline">The model call<br>is the transfer.</h1>
+    <p class="eyebrow">Open source · runs in your cloud or on your own servers</p>
+    <h1 class="headline">Security for<br>AI agents.</h1>
     <p class="lede">
-      An agent calling a foreign-hosted model is a cross-border transfer of
-      whatever data is in that prompt. <strong>GDPR, the UK GDPR, Thailand's
-      PDPA, Singapore's PDPA, and India's DPDP Act each apply a genuinely
-      different legal test to that same act</strong> — and most model-routing
-      code has no idea any of them exist. Marshal does, and it holds the line.
+      An agent reads things strangers wrote, holds keys to your systems, and
+      acts on its own. <strong>One hidden instruction in an email can turn it
+      against you.</strong> Marshal sits between your agents and everything
+      they touch. See what they do, stop what they shouldn't, and prove it
+      afterwards. Free, and you don't need a security team to start.
     </p>
 
+    <div class="cta-row">
+      <a class="btn primary" href="https://github.com/Aryan-Madaan/Marshal" target="_blank" rel="noopener">Read the code on GitHub</a>
+      <a class="btn ghost" href="https://github.com/Aryan-Madaan/Marshal#start-in-three-steps" target="_blank" rel="noopener">Start in three steps</a>
+      <span class="install-code">marshal-ai scan .</span>
+    </div>
+  </section>
+
+  <section class="block wrap" id="start">
+    <p class="section-kicker">No security team needed</p>
+    <h2 class="section-title">Three commands to start.</h2>
+    <div class="clauses">
+      <div class="clause">
+        <div class="cnum">1</div>
+        <div>
+          <h3>Scan <code>marshal-ai scan .</code></h3>
+          <p>Reads your project on your own machine and explains each problem and its fix in plain language: leaked keys, risky tool servers, hidden instructions, services open to anyone. Nothing is sent anywhere.</p>
+        </div>
+      </div>
+      <div class="clause">
+        <div class="cnum">2</div>
+        <div>
+          <h3>Protect <code>marshal-ai init policies.yaml</code></h3>
+          <p>Answer a few questions about what each tool does. Marshal writes commented rules, attacks them with known techniques, and prints the code that uses them.</p>
+        </div>
+      </div>
+      <div class="clause">
+        <div class="cnum">3</div>
+        <div>
+          <h3>Watch <code>marshal-ai defend</code></h3>
+          <p>Finds attacks that take several steps to see, across every cloud and server your agents run on, and can stop the agent until a person releases it.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block wrap" id="library">
+    <p class="section-kicker">One library, one audit trail</p>
+    <h2 class="section-title">What it watches.</h2>
+    <div class="clauses">
+      <div class="clause">
+        <div class="cnum">IN</div>
+        <div>
+          <h3>What it reads</h3>
+          <p>Documents are filtered by who the agent works for. Keys and hidden text are blanked out of what tools send back before the agent sees them.</p>
+        </div>
+      </div>
+      <div class="clause">
+        <div class="cnum">OUT</div>
+        <div>
+          <h3>What it does</h3>
+          <p>Every action is allowed, refused, or held for a person. Once a conversation has read both outsiders' text and private data, sending anything out needs a yes.</p>
+        </div>
+      </div>
+      <div class="clause">
+        <div class="cnum">COST</div>
+        <div>
+          <h3>What it spends</h3>
+          <p>Budgets, rate limits and loop breakers that hold across machines and restarts.</p>
+        </div>
+      </div>
+      <div class="clause">
+        <div class="cnum">LOG</div>
+        <div>
+          <h3>What you can prove</h3>
+          <p>A record of every decision that shows when someone has edited it. Findings are stored as counts, never the secret itself.</p>
+        </div>
+      </div>
+    </div>
+    <p class="section-intro">
+      Marshal governs what passes through it. It doesn't replace your firewall,
+      identity provider or backups, and no tool catches everything. The
+      <a href="https://github.com/Aryan-Madaan/Marshal/blob/master/SECURITY.md" target="_blank" rel="noopener">security policy</a>
+      lists every known limit.
+    </p>
+  </section>
+
+  <section class="block wrap" id="jurisdictions">
+    <p class="section-kicker">Data protection, enforced in code</p>
+    <h2 class="section-title">Calling a model in another country moves your data there.</h2>
+    <p class="section-intro">
+      Five laws test that transfer in five different ways. Marshal checks the
+      right one on each call and refuses when no lawful route exists. Try it:
+    </p>
     <div class="checkpoint" id="checkpoint">
       <p class="checkpoint-label">
         <span>The checkpoint</span>
@@ -675,22 +758,6 @@
         </div>
       </div>
     </div>
-
-    <div class="cta-row">
-      <a class="btn primary" href="https://github.com/Aryan-Madaan/Marshal" target="_blank" rel="noopener">Read the code on GitHub</a>
-      <a class="btn ghost" href="https://aryanmadaan.vercel.app/blog/cross-border-data-transfer" target="_blank" rel="noopener">Read the full argument</a>
-      <span class="install-code">pip install marshal-ai</span>
-    </div>
-  </section>
-
-  <section class="block wrap" id="jurisdictions">
-    <p class="section-kicker">Why one routing rule can't cover this</p>
-    <h2 class="section-title">Five jurisdictions. Five different tests for the same act.</h2>
-    <p class="section-intro">
-      Not five strictness levels of one rule — five structurally different
-      mechanisms. A compliance answer built for one doesn't transfer to the
-      next by analogy.
-    </p>
     <div class="jtable">
       <div class="jrow">
         <div class="jcode">EU</div>
@@ -758,51 +825,17 @@ model = guard.resolve(alice, <span class="s">"default-chat-model"</span>, contex
 
 guard.resolve(alice, <span class="s">"default-chat-model"</span>, context={<span class="s">"jurisdiction"</span>: <span class="s">"TH"</span>})
 <span class="c"># -&gt; raises ModelCallDenied. Fails closed — no silent fall-through.</span></pre>
-    <p class="code-caption">verbatim from README.md / examples/residency_example.py</p>
+    <p class="code-caption">from examples/residency_example.py</p>
   </section>
 
-  <section class="block wrap" id="library">
-    <p class="section-kicker">One library, one audit trail</p>
-    <h2 class="section-title">What else Marshal already enforces.</h2>
-    <div class="clauses">
-      <div class="clause">
-        <div class="cnum">ART. I</div>
-        <div>
-          <h3>Retrieval — <code>RetrievalGuard</code></h3>
-          <p>Document/field-level access control on any retriever, with redaction built in — an ACL decision and a content-sensitivity decision are different questions, and Marshal answers both.</p>
-        </div>
-      </div>
-      <div class="clause">
-        <div class="cnum">ART. II</div>
-        <div>
-          <h3>Tool calls — <code>ToolGuard</code></h3>
-          <p>Risk-tiered allow/deny/require-approval on every tool call, with argument redaction. A denied or declined call raises loudly — never a silent no-op.</p>
-        </div>
-      </div>
-      <div class="clause">
-        <div class="cnum">ART. III</div>
-        <div>
-          <h3>Model routing — <code>ModelGuard</code></h3>
-          <p>Resolves a logical model name per principal, with governed fallback chains, per-principal budgets, and now jurisdiction and retention as first-class routing inputs.</p>
-        </div>
-      </div>
-      <div class="clause">
-        <div class="cnum">ART. IV</div>
-        <div>
-          <h3>Content — <code>marshal_ai.sensitive</code></h3>
-          <p>Deterministic, regex-based secret/PII detection across every surface — not "is this allowed" but "does the payload itself contain something that shouldn't be here." Findings are recorded as counts, never the matched text.</p>
-        </div>
-      </div>
-    </div>
-  </section>
 
 </main>
 
 <footer>
   <div class="wrap">
     <p class="foot-note">
-      Marshal is MIT-licensed, has zero required dependencies, and is not
-      yet published to PyPI — clone the repo and install locally.
+      Marshal is MIT-licensed, has zero required dependencies, and is in
+      alpha. Install instructions are in the README on GitHub.
       Every decision here is enforced deterministically; none of it is
       legal advice.
     </p>

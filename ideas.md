@@ -1,6 +1,6 @@
 # Marshal — idea backlog
 
-Marshal is governance for AI systems, one library, three surfaces, one shared audit
+Marshal is the open-source security framework for AI agents: one library, three surfaces, one shared audit
 trail: `RetrievalGuard` (document/field-level access control on any retriever),
 `ToolGuard` (risk-tiered allow/deny/require-approval on tool calls, with argument
 redaction), `ModelGuard` (logical-name model routing with governed fallback chains
@@ -684,29 +684,10 @@ keeping each surface's scope maximally narrow.
   README lists every extension point; `tests/test_extending.py` exercises
   each one as a plug-in would.
 
+- **v0.19 to v0.28** are summarised in [`CHANGELOG.md`](./CHANGELOG.md), with
+  the reasoning in `DESIGN_DECISIONS.md`.
+
 ## Backlog — not started yet
-
-- **Time-to-first-token tracking for streaming calls.** v0.8's reliability
-  tracking (`record_outcome`, `CircuitBreakerPolicy`) covers total latency
-  and success/failure for ordinary `.create()` calls, but TTFT only means
-  anything for a *streaming* response (`stream=True`), and
-  `marshal_ai.integrations` doesn't wrap streaming responses at all today —
-  verified directly against the file before shipping v0.8, not assumed. A
-  streaming call returns an iterator of chunks, not a single response
-  object with `.usage`; adding TTFT means transparently proxying that
-  iterator (time the first `next()`, keep yielding chunks unchanged, time
-  the last one for total latency, and usage often only arrives in the
-  final chunk) — a materially bigger change to the wrapper's return-value
-  contract than timing a normal call, and one with real risk of breaking a
-  caller that iterates the stream itself. Deserves its own dedicated pass
-  and review, not folding into the same release that shipped non-streaming
-  reliability tracking.
-
-- **Flow labels from more sources.** `LethalTrifectaPolicy` takes labels
-  from retrieval metadata and declared tool capabilities. MCP resources
-  (`read_resource`) and tool *results* (a fetched web page is untrusted
-  content even if the tool was called safely) could label the session
-  too — the second needs a post-call hook on each surface.
 
 - **Chroma on Python 3.15.** chromadb's onnxruntime dependency has no
   CPython 3.15 wheels (or Intel-macOS 3.14 wheels) yet, so the `[chroma]`
@@ -717,11 +698,6 @@ keeping each surface's scope maximally narrow.
   spreadsheets, normalized into retrieval-ready chunks with real provenance
   metadata — the kind of long-tail, mixed-format source mix a real
   enterprise retrieval system ends up needing to ingest.
-
-- **Audit sinks on the connector backends.** Connectors cover retrieval
-  over MongoDB/Firestore/Postgres; durable `AuditSink`s there (with the
-  hash chain kept consistent under concurrent writers — the hard part)
-  would let teams keep the audit trail next to their data.
 
 - **CrewAI as an extra**, once a CrewAI release allows `mcp>=2.3` and
   `openai>=3`.

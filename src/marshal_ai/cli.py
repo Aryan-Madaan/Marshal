@@ -1,40 +1,38 @@
-"""A minimal terminal viewer for a JSONL audit log.
+"""The `marshal-ai` command (also `python -m marshal_ai.cli`).
 
-This is the "I just want to see what happened, right now, with nothing to
-stand up" answer. It is deliberately not a web dashboard — see
-`marshal_ai/otel.py` for the "plug into a real dashboard you already run"
-answer, which is where production visibility should actually live.
+There is deliberately no web dashboard: `marshal_ai/otel.py` exports to one
+you already run.
 
 Usage:
-    python -m marshal_ai.cli init policies.yaml               # write a safe policy file by answering questions
-    python -m marshal_ai.cli tail audit.jsonl
-    python -m marshal_ai.cli tail audit.jsonl -n 20 --principal alice
-    python -m marshal_ai.cli tail audit.jsonl --denied-only
-    python -m marshal_ai.cli tail audit.jsonl --follow
-    python -m marshal_ai.cli approvals list approvals.db
-    python -m marshal_ai.cli approvals approve approvals.db apr-1234 --as maria@company
-    python -m marshal_ai.cli approvals decline approvals.db apr-1234 --as maria@company --note "not eligible"
-    python -m marshal_ai.cli quarantine add quarantine.db tool wire_transfer --as oncall@company --reason "INC-42"
-    python -m marshal_ai.cli quarantine list quarantine.db
-    python -m marshal_ai.cli grants issue grants.db support-agent issue_refund --as oncall@company \\
+    marshal-ai init policies.yaml               # write a safe policy file by answering questions
+    marshal-ai tail audit.jsonl
+    marshal-ai tail audit.jsonl -n 20 --principal alice
+    marshal-ai tail audit.jsonl --denied-only
+    marshal-ai tail audit.jsonl --follow
+    marshal-ai approvals list approvals.db
+    marshal-ai approvals approve approvals.db apr-1234 --as maria@company
+    marshal-ai approvals decline approvals.db apr-1234 --as maria@company --note "not eligible"
+    marshal-ai quarantine add quarantine.db tool wire_transfer --as oncall@company --reason "INC-42"
+    marshal-ai quarantine list quarantine.db
+    marshal-ai grants issue grants.db support-agent issue_refund --as oncall@company \\
         --reason "backlog" --minutes 120 --uses 20 --min amount=0 --max amount=50 --any order_id
-    python -m marshal_ai.cli grants list grants.db
-    python -m marshal_ai.cli grants revoke grants.db g-1a2b --as oncall@company --reason "done"
-    python -m marshal_ai.cli alerts list alerts.db
-    python -m marshal_ai.cli alerts ack alerts.db health:tool:wire_transfer --as oncall@company --reason "on it"
-    python -m marshal_ai.cli health audit.db --window 900
-    python -m marshal_ai.cli defend audit.db                   # what is attacking? (dry run)
-    python -m marshal_ai.cli defend audit.db --quarantine quarantine.db --contain high --alerts alerts.db
-    python -m marshal_ai.cli defend aws-prod=aws.db onprem=onprem.db   # several environments at once
-    python -m marshal_ai.cli inventory audit.jsonl            # Mermaid graph
-    python -m marshal_ai.cli archive audit.db 2026-q1.jsonl.gz --older-than-days 180
-    python -m marshal_ai.cli verify audit.db 2026-q1.jsonl.gz 2026-q2.jsonl.gz
-    python -m marshal_ai.cli redteam policies.yaml --send-external send_email --destructive delete_account
-    python -m marshal_ai.cli replay audit.db new-policies.yaml --since-hours 168 --fail-on newly_allowed,newly_denied
-    python -m marshal_ai.cli replay audit.db new-policies.yaml --principals principals.yaml
-    python -m marshal_ai.cli serve-token                      # a client's token, and the digest to configure
-    python -m marshal_ai.cli serve policies.yaml --clients service.yaml --audit audit.db --approvals approvals.db
-    python -m marshal_ai.cli scan .                           # security check of an agent project
+    marshal-ai grants list grants.db
+    marshal-ai grants revoke grants.db g-1a2b --as oncall@company --reason "done"
+    marshal-ai alerts list alerts.db
+    marshal-ai alerts ack alerts.db health:tool:wire_transfer --as oncall@company --reason "on it"
+    marshal-ai health audit.db --window 900
+    marshal-ai defend audit.db                   # what is attacking? (dry run)
+    marshal-ai defend audit.db --quarantine quarantine.db --contain high --alerts alerts.db
+    marshal-ai defend aws-prod=aws.db onprem=onprem.db   # several environments at once
+    marshal-ai inventory audit.jsonl            # Mermaid graph
+    marshal-ai archive audit.db 2026-q1.jsonl.gz --older-than-days 180
+    marshal-ai verify audit.db 2026-q1.jsonl.gz 2026-q2.jsonl.gz
+    marshal-ai redteam policies.yaml --send-external send_email --destructive delete_account
+    marshal-ai replay audit.db new-policies.yaml --since-hours 168 --fail-on newly_allowed,newly_denied
+    marshal-ai replay audit.db new-policies.yaml --principals principals.yaml
+    marshal-ai serve-token                      # a client's token, and the digest to configure
+    marshal-ai serve policies.yaml --clients service.yaml --audit audit.db --approvals approvals.db
+    marshal-ai scan .                           # security check of an agent project
 
 `health`, `inventory`, `replay` and `defend` read a JSONLAuditSink file or a
 SQLiteAuditSink database (`.db`/`.sqlite`). `redteam` exits non-zero when any
@@ -294,10 +292,24 @@ def cmd_alerts(args: argparse.Namespace) -> None:
         manager.close()
 
 
+def _existing_sink(path: str):
+    """Opening a mistyped path would create an empty trail that looks healthy."""
+    if not os.path.isfile(path):
+        raise SystemExit(_terminal_safe(f"no such audit trail: {path}"))
+    return _open_sink(path)
+
+
+def _existing_database(path: str):
+    sink = _existing_sink(path)
+    if isinstance(sink, JSONLAuditSink):
+        raise SystemExit(_terminal_safe(f"{path}: only a .db audit trail has a hash chain"))
+    return sink
+
+
 def cmd_health(args: argparse.Namespace) -> None:
     from marshal_ai.health import assess, render_health_markdown
 
-    _print_safe_lines(render_health_markdown(assess(_open_sink(args.path), window_seconds=args.window)))
+    _print_safe_lines(render_health_markdown(assess(_existing_sink(args.path), window_seconds=args.window)))
 
 
 def _cannot_run(message: str) -> None:
@@ -411,20 +423,11 @@ def cmd_defend(args: argparse.Namespace) -> None:
 def cmd_inventory(args: argparse.Namespace) -> None:
     from marshal_ai.inventory import build_inventory, render_mermaid
 
-    _print_safe_lines(render_mermaid(build_inventory(_open_sink(args.path))))
-
-
-def _existing_sink(path: str):
-    """Opening a mistyped path would create an empty database that verifies."""
-    from marshal_ai.sinks import SQLiteAuditSink
-
-    if not os.path.isfile(path):
-        raise SystemExit(_terminal_safe(f"no such audit database: {path}"))
-    return SQLiteAuditSink(path)
+    _print_safe_lines(render_mermaid(build_inventory(_existing_sink(args.path))))
 
 
 def cmd_archive(args: argparse.Namespace) -> None:
-    sink = _existing_sink(args.path)
+    sink = _existing_database(args.path)
     try:
         result = sink.archive(time.time() - args.older_than_days * 86400, args.to)
     except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
@@ -450,7 +453,7 @@ def _anchor(text: str):
 def cmd_verify(args: argparse.Namespace) -> None:
     from marshal_ai.sinks import verify_archive
 
-    sink = _existing_sink(args.path)
+    sink = _existing_database(args.path)
     try:
         # Taken first: a record written meanwhile is then simply not in it.
         anchor = sink.anchor()
@@ -620,7 +623,13 @@ def cmd_init(args: argparse.Namespace) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="marshal_ai", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="marshal-ai", formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Security for AI agents. New here? Run these in order:\n"
+                    "  marshal-ai scan .               what is already wrong in this project\n"
+                    "  marshal-ai init policies.yaml   write safety rules by answering questions\n"
+                    "  marshal-ai defend audit.db      what is attacking, from your agents' audit trail",
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     init_parser = subparsers.add_parser(

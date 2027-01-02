@@ -42,6 +42,14 @@ definitions. These are the guarantees it is built and tested to keep.
 | Model-call retry loops and cost blowups | `ModelRunawayPolicy` (identical-prompt fingerprint), `ModelRateLimitPolicy`, `BudgetPolicy(enforce_estimates=True)` | `tests/test_model_policies.py` |
 | Malicious policy files | YAML aliases rejected (expansion bombs), no Python object tags, 1 MB size cap, recursion limits | `tests/test_config.py` |
 
+| Hidden text or a credential in what a tool returns | `SensitiveDataToolPolicy(scan_results=...)` redacts it before the model reads it; `ResultSizePolicy` withholds oversize results | `tests/test_tool_results.py` |
+| Limits that reset with a restart or multiply with workers | One `StateStore` behind every limit (SQLite or Redis); a store that can't be reached is a denial | `tests/test_state.py` |
+| Spend hidden in streaming, raw or async calls | Usage is recorded from every kind of response, estimated when the provider sends none | `tests/test_streaming.py` |
+| A standing approval used for more than it was meant for | Grants are bound to one agent, tool and argument range, expire within 24 hours and have a use count; they never override a denial | `tests/test_grants.py` |
+| Forged or over-reaching decision-service clients | Per-client tokens stored as digests; the server config decides which agents a client may act as and every tool's tier | `tests/test_service.py` |
+| A hijacked agent that keeps trying | `detect` and `contain` quarantine the actor, with a cap, a never-list and a dry run by default | `tests/test_defend.py` |
+| Leaked keys, hidden instructions and exposed services in a project | `marshal-ai scan`, which runs nothing it finds and makes no network calls | `tests/test_scan.py` |
+
 Stated limits, so nobody relies on something that isn't there:
 
 - Marshal governs what passes through it. Provider-hosted tools (OpenAI web
@@ -55,8 +63,34 @@ Stated limits, so nobody relies on something that isn't there:
   definition was malicious the first time you saw it. Use `on_new="deny"` and
   review tools before approving them.
 - Regex detectors are heuristics. They miss things and flag look-alikes.
+  Google's `AQ.` keys aren't detected, and the OpenAI and Google key formats
+  come from observation, not from a published specification.
+- Instructions written in plain language are not detected, in documents or
+  in tool results. Result scanning also doesn't see exception messages,
+  generators, images or encoded text.
+- SDK patching governs clients from the moment `enable()` runs. A
+  `with_raw_response` wrapper taken before that stays ungoverned.
+- A budget is charged when usage is reported, so calls already in flight can
+  overshoot it.
+- The CrewAI hook needs CrewAI 1.9.1 or later: in 1.9.0 native tool calls run
+  no hooks. When a built-in Claude Agent SDK tool's result is withheld, the
+  run stops.
+- **Detection** runs when you schedule it, sees only what passes through
+  Marshal, and trusts agent ids as written. Quarantine reaches only
+  processes that check the same store. The command line records alerts; it
+  doesn't send them.
+- **The scanner** reads files as text. Terraform isn't evaluated, packages
+  aren't looked up for known vulnerabilities, and a pull request can add its
+  own `.marshal-scan-ignore`. A clean report is not a guarantee.
+- **The decision service** believes the context its callers send and sees
+  only the usage they report. A client with an `agent_prefix` can pick a
+  fresh id under it, which starts fresh limits. `on_behalf_of` is recorded,
+  not verified. Approvals aren't bound to the request context. Rejected
+  requests (400, 401, 403) aren't audited, and tool results never reach it.
 - The hash chain proves a log wasn't edited in place. Without an anchor stored
   outside the database, it can't prove the newest records weren't deleted.
+  Archive checkpoints aren't signed, so the same applies to archived records.
+  Upgrade every process that writes to a trail before archiving it.
 
 ## Supply chain
 

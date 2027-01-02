@@ -1,0 +1,41 @@
+# Changelog
+
+Marshal is in alpha: the API can change between versions.
+
+## Upgrading from v0.17: read this first
+
+- **Budgets did nothing for LangChain and for async SDK calls.** LangChain's
+  OpenAI and Anthropic clients, and the async OpenAI and Anthropic clients,
+  recorded no usage, so a budget never filled up. They are governed now, so
+  a limit you set earlier may start to refuse calls.
+- **Model rate limits counted some calls more than once** under residency,
+  retention or circuit-breaker policies. They now count once.
+- **Two rate limits sharing one store could fail open.** Fixed.
+- **Today's key formats are detected** (`sk-proj-`, `AIza`, `github_pat_` and
+  others), so calls that carried one unnoticed are now refused.
+- **The red-team check has a new attack**, a poisoned tool result. Your gate
+  fails until the `sensitive_data` wrapper has `scan_results` set to `true`
+  or `credentials`.
+- **Refused calls in Google ADK were logged as successful.** Fixed.
+- Denial reasons no longer contain agent or operator ids.
+
+## Releases
+
+- **v0.28** `marshal-ai init`: a commented, tested policy file from plain
+  answers. Results can be scanned for credentials only.
+- **v0.27** `marshal-ai defend`: detect attacks across several environments
+  and contain the agent.
+- **v0.26** `marshal-ai scan`: a plain-language security check of a project,
+  including Docker Compose, Kubernetes and Terraform files.
+- **v0.25** Audit archives, `PostgresAuditSink`, several processes on one
+  SQLite trail, and anchors on the command line.
+- **v0.24** An HTTP decision service for agents in any language.
+- **v0.23** Grants: one bounded approval for many calls.
+- **v0.22** Replay: what a policy change would have done to recorded traffic.
+- **v0.21** Streaming, raw and async model calls are governed and accounted.
+- **v0.20** Tool results are checked before the model reads them.
+- **v0.19** Limits shared across processes and machines (SQLite, Redis).
+- **v0.18** Built for extension: wrapper base classes, smaller modules and
+  registration points.
+
+Earlier versions are described in [`ideas.md`](./ideas.md).

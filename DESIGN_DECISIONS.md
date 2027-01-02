@@ -1315,3 +1315,54 @@ scenario.
   `marshal_ai.tools.base` is what a policy author imports; the guard and
   its audit entries live apart from the policies they enforce.
 
+## State, results and spend (v0.19 to v0.21)
+
+- **One small `StateStore` interface behind every limit**, rather than a
+  Redis version of each policy. A store that can't be reached denies the
+  call: a limit that vanishes during an outage is not a limit.
+- **Trying a fallback doesn't count as a call.** Wrappers ask "would this
+  model do?" with `peek=True`, and counting policies skip those. Before, one
+  request could use up several slots of its own rate limit.
+- **Denial reasons name no one.** They are free text in the audit trail,
+  where a pseudonymizing sink can't find an id to replace. Who and by whom
+  live in fields.
+- **A withheld result says the tool ran.** An agent that reads "denied"
+  retries, and a retried payment is paid twice.
+- **Missing usage is estimated, not zero.** A stream cut short still cost
+  money, and zero would be a way around the budget.
+
+## Changing rules and approvals safely (v0.22, v0.23)
+
+- **Replay uses the trail's clock**, so limits behave as they did, and it
+  reports what it could not judge instead of guessing.
+- **Grants answer only "needs approval".** They sit in the approval handler,
+  after the policy, so no grant can override a refusal.
+
+## Service and long-lived audit (v0.24, v0.25)
+
+- **The service decides and never executes.** A proxy would have to hold
+  every tool's credentials, which makes it the best target in the system.
+- **Risk tiers and identities come from the server's config.** A caller that
+  could state its own tier would state the lowest.
+- **Archiving moves the oldest records out and leaves a checkpoint**, so the
+  live chain still verifies. Cutting the chain would look like tampering.
+- **SQLite writes re-read the head inside the transaction.** Caching it was
+  faster and broke the chain as soon as two processes wrote.
+
+## Scan, detect, start (v0.26 to v0.28)
+
+- **Every report says what was not checked.** A clean result from a narrow
+  tool, read by someone without a security background, looks like "secure".
+- **Detection is counted rules, not a model or a score.** Each says why it
+  fired and when it is a false alarm, and nobody can talk it out of a
+  finding.
+- **Containment is opt-in, capped, and never undone automatically**, because
+  a defender that stops agents is also a way to cause an outage.
+- **The quarantine's own refusals are recognised by an anchored pattern.** A
+  plain substring match would let an agent hide its attempts by putting
+  those words in an argument.
+- **The generated policy gives each tool its own tier and denies the rest**,
+  so a forgotten argument or a new tool stops instead of running.
+- **Generated policies redact credentials in results, not contact details.**
+  Hiding customers' email addresses would break most support agents on day
+  one, and people switch off what breaks things.

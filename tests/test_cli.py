@@ -1,6 +1,8 @@
 import subprocess
 import sys
 
+import pytest
+
 from marshal_ai.audit import JSONLAuditSink
 from marshal_ai.cli import build_parser, main
 from marshal_ai.models import AllowlistModelPolicy, ModelCandidate, ModelGuard
@@ -202,3 +204,16 @@ def test_module_runs_without_warnings():
     """`import marshal_ai` must not import the CLI, or `-m` warns on every run."""
     done = subprocess.run([sys.executable, "-W", "error", "-m", "marshal_ai.cli", "--help"], capture_output=True, text=True)
     assert (done.returncode, done.stderr) == (0, "")
+
+
+@pytest.mark.parametrize("command", ["health", "inventory", "verify"])
+def test_a_mistyped_trail_is_an_error_not_an_empty_one(tmp_path, command):
+    with pytest.raises(SystemExit, match="no such audit trail"):
+        main([command, str(tmp_path / "typo.db")])
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_verify_refuses_a_trail_without_a_hash_chain(tmp_path):
+    (tmp_path / "a.jsonl").touch()
+    with pytest.raises(SystemExit, match="hash chain"):
+        main(["verify", str(tmp_path / "a.jsonl")])
