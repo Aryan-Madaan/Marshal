@@ -21,6 +21,16 @@ Marshal is in alpha: the API can change between versions.
 
 ## Releases
 
+- **v0.31** `marshal-ai` with no arguments starts a guided setup and writes
+  `marshal.yaml`, so `scan`, `defend` and `redteam` need no options.
+  `load_project()` connects an agent in two lines and records which copy of
+  Marshal and which rules were running. `marshal-ai stop` and `resume` act
+  on every agent at once. **Fixed:** an agent stopped while a call waited
+  for approval could still run that call once someone approved it.
+- **v0.30** `marshal-ai plan` explains a Terraform plan's risks on AWS,
+  Azure, Google, Oracle and Alibaba Cloud. `defend` reads Oracle and Alibaba
+  activity logs and the clouds' own alerts, and can report changes made
+  outside Terraform.
 - **v0.29** `defend` also reads exported AWS, Azure, Entra, Google Cloud,
   GitHub and Linux sign-in logs.
 - **v0.28** `marshal-ai init`: a commented, tested policy file from plain

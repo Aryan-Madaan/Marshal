@@ -72,6 +72,28 @@ take by hand. Everything in the files is judged, however old, and the report
 prints the period they cover. Anything it couldn't read is listed and the
 command exits 2.
 
+Oracle Cloud Audit and Alibaba Cloud ActionTrail exports are read too. Not
+every rule works on every cloud: on Oracle it can't see guessed passwords,
+secret reads or use of the root account.
+
+**The clouds' own alerts** go into the same report: AWS Security Hub and
+GuardDuty, Microsoft Defender for Cloud, Google Security Command Center,
+Oracle Cloud Guard, Alibaba Security Center, and any tool that writes OCSF
+findings. They keep the vendor's words and severity. Marshal doesn't check
+them and never stops an agent because of one.
+
+```bash
+aws securityhub get-findings --output json | marshal-ai defend hub=-
+```
+
+**Changes made outside Terraform.** If Terraform runs as its own account,
+name it with `--terraform-account ID`. Security changes made by any other
+account are then reported.
+
+Check that your export is complete: `az monitor activity-log list` returns
+50 records unless you pass `--max-events`, and `gcloud logging read` covers
+one day unless you pass `--freshness`.
+
 Know the gaps. It sees only what you exported, when you run it. It can't
 tell whether a log is complete or was altered: an intruder who controls a
 server can edit its `auth.log`. Azure doesn't log refused requests, and

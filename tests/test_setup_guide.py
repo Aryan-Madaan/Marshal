@@ -368,7 +368,7 @@ def test_a_folder_of_logs_in_the_settings_is_passed_on_to_defend(project, capsys
         "2027-01-01T00:00:00Z host sshd[1]: Accepted password for ann from 10.0.0.1 port 22 ssh2\n")
     (project / "marshal.yaml").write_text("trails: {onprem: logs}")
     assert run(["defend"]) in (0, 1)
-    assert "Read onprem: 1 log record(s)" in capsys.readouterr().out
+    assert "Read onprem: 1 record(s)" in capsys.readouterr().out
     (project / "empty.log").write_text("")
     (project / "marshal.yaml").write_text("trails: {onprem: empty.log}")
     assert run(["defend"]) == 2

@@ -41,6 +41,27 @@ Run `python examples/operations_example.py` for a full shift: an outage,
 the health report, a CLI quarantine, blast radius and unit cost, and a
 red-team gate that catches a missing rate limit.
 
+## Stop everything
+
+```bash
+marshal-ai stop --reason "strange emails going out"
+marshal-ai resume --reason "fixed"
+```
+
+From then on, every agent that checks the same quarantine database is
+refused all tools and models. It works from any terminal on that machine,
+takes effect on the next call, and survives restarts. If someone approves a
+call that was waiting when you stopped, it is still refused.
+
+Who did it, when and why is kept in that database (`marshal-ai quarantine
+history quarantine.db`) and, with a `marshal.yaml`, in the audit trail too.
+
+Know its limits. It doesn't interrupt an action that is already running. It
+reaches only agents that check the same file, so an agent on another machine
+needs its own, or the [HTTP service](frameworks.md). It doesn't cover
+document search unless that is one of the agent's tools. To stop an agent
+that ignores Marshal, take away its keys and end its process.
+
 ## Alerts and output quality
 
 ```python

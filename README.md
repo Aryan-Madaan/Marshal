@@ -22,6 +22,24 @@ You don't need a security team to start.
 pip install "marshal-ai[config] @ git+https://github.com/Aryan-Madaan/marshal"
 ```
 
+Before you install anything that guards your systems, [check that the copy
+is genuine](docs/verify.md).
+
+**The easy way:** run `marshal-ai` in your agent's folder and press Enter
+three times. It checks the project, suggests rules, tests them, and prints
+the lines that connect your agent:
+
+```python
+from marshal_ai import load_project
+marshal = load_project()
+marshal.run_tool("chat-1", send_email, "send_email", {"to": "ann@example.com"})
+```
+
+Something wrong? `marshal-ai stop` refuses everything to every agent that
+uses these settings, until `marshal-ai resume`.
+
+**Or step by step:**
+
 **1. Find out what is already wrong.** Reads your project on your own
 machine, sends nothing anywhere, and explains each problem and its fix in
 plain language. → [Guide](docs/scan.md)
@@ -81,7 +99,9 @@ would have done and changes nothing.
 | Loops and runaway bills | Rate limits, loop breakers and budgets that hold across machines | [Models](docs/models.md) |
 | Data processed in the wrong country, or kept too long | Routes by jurisdiction and retention terms, or refuses | [Models](docs/models.md) |
 | A hijacked agent keeps trying | Detects the pattern and quarantines the agent | [Detect](docs/detect-and-contain.md) |
-| Someone breaks into a cloud account or server | Reads the logs you export from AWS, Azure, Google Cloud, GitHub and Linux, and tells you what to do first | [Detect](docs/detect-and-contain.md) |
+| Someone breaks into a cloud account or server | Reads the logs and alerts you export from AWS, Azure, Google, Oracle and Alibaba Cloud, GitHub and Linux, and tells you what to do first | [Detect](docs/detect-and-contain.md) |
+| A Terraform change opens a hole in your cloud | Explains the risky parts of the plan before you apply it | [Terraform](docs/terraform.md) |
+| An agent has to be stopped right now | `marshal-ai stop`, recorded with who and why | [Operations](docs/operations.md#stop-everything) |
 | Someone edits the log afterwards | Hash-chained trail, with anchors you keep elsewhere | [Audit](docs/audit-and-compliance.md) |
 | A rule change reopens a hole | Replays known attacks and last week's traffic against the new rules | [Policy files](docs/policy-files.md) |
 

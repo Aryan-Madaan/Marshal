@@ -96,6 +96,17 @@ Stated limits, so nobody relies on something that isn't there:
   Archive checkpoints aren't signed, so the same applies to archived records.
   Upgrade every process that writes to a trail before archiving it.
 
+- **Stopping.** `marshal-ai stop` reaches agents that check the same
+  quarantine database, from their next call. It doesn't interrupt a running
+  action, and whoever can write that file can undo it.
+- **Settings file.** A project's `marshal.yaml` is untrusted input. It can't
+  make Marshal write outside its folder, but it can lower thresholds, exempt
+  agents from containment or point trails elsewhere. Every run names the
+  file it used.
+- **A malicious copy of Marshal** is outside what Marshal can prevent. The
+  recorded version and code fingerprint show accidents, not a copy built to
+  lie. See [how to check your copy](docs/verify.md).
+
 ## Supply chain
 
 - The core library has **no runtime dependencies**. Every integration is an
