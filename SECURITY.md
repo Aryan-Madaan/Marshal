@@ -110,6 +110,14 @@ Stated limits, so nobody relies on something that isn't there:
   Marshal's adapter wraps an in-process collection object and never runs or
   exposes a Chroma server. If you run one yourself, keep it off untrusted
   networks until upstream ships a fix.
+- **Known open advisories that can affect you if you use a remote Chroma
+  server:** orjson ≤3.13.0 has four (PYSEC-2026-4403 to -4406: two
+  out-of-bounds writes when serializing, a stale-buffer read, and colliding
+  object keys), with no fixed release yet. Only the `chroma` extra installs
+  it. Marshal never calls it, and an in-process Chroma client doesn't
+  either, but chromadb's `HttpClient` uses it for every request and
+  response. Until chromadb replaces it, prefer an in-process client or
+  connect only to a Chroma server you trust.
 - CI installs only from the hash-locked `uv.lock`, audits it with
   `pip-audit`, pins every GitHub Action to a full upstream commit SHA, runs
   with a read-only token, and lints workflows with zizmor. Releases publish
