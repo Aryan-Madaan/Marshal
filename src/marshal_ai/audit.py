@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import functools
+import importlib
 import json
 import threading
 from abc import ABC, abstractmethod
@@ -25,9 +27,18 @@ class AuditableEvent(Protocol):
 
 # Registry mapping a "kind" discriminator to the dataclass that can
 # reconstruct it from JSON. Each event type registers itself at import
-# time (see the bottom of this file, and marshal_ai/tools.py) — audit.py
-# itself never needs to know what event types exist.
+# time (see the bottom of this file, and marshal_ai/tools/guard.py).
 _ENTRY_TYPES: dict[str, type] = {}
+
+# Marshal's own kinds and where each registers: `import marshal_ai` loads no
+# module before it is used, so reading a trail imports the ones it needs.
+_BUILTIN_KINDS = {
+    "agent_run": "runs", "alert": "alerts", "egress": "egress", "evaluation": "evals", "flow_label": "flow", "gateway": "gateway._common",
+    "grant": "grants", "heartbeat": "health", "incident": "incidents", "mcp_tool_definition": "mcp",
+    "model_call": "models.guard", "model_outcome": "models.guard", "model_usage": "models.guard",
+    "quarantine": "quarantine", "sensitive_data": "sensitive", "start": "project", "tool_call": "tools.guard",
+    "tool_outcome": "tools.guard", "tool_result": "tools.guard",
+}
 
 
 def register_entry_type(kind: str, cls: type) -> None:
@@ -36,17 +47,23 @@ def register_entry_type(kind: str, cls: type) -> None:
     _ENTRY_TYPES[kind] = cls
 
 
+@functools.cache  # asked once per stored record
+def _run_fields(cls: type) -> tuple[str, ...]:
+    names = {f.name for f in fields(cls)} if is_dataclass(cls) else set()
+    return tuple(name for name in ("run_id", "parent_run_id") if name in names)
+
+
 def _decode_entry(data: dict[str, Any]) -> AuditableEvent:
     data = dict(data)
     kind = data.pop("kind")
+    if kind not in _ENTRY_TYPES and kind in _BUILTIN_KINDS:
+        importlib.import_module(f"marshal_ai.{_BUILTIN_KINDS[kind]}")
     cls = _ENTRY_TYPES[kind]
     # Run fields default to the *current* run when an entry is created.
     # A decoded entry was created long ago: never let it pick up whatever
     # run happens to be active while the log is being read.
-    names = {f.name for f in fields(cls)} if is_dataclass(cls) else set()
-    for name in ("run_id", "parent_run_id"):
-        if name in names:
-            data.setdefault(name, None)
+    for name in _run_fields(cls):
+        data.setdefault(name, None)
     return cls(**data)
 
 

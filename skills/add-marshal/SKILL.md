@@ -37,7 +37,7 @@ Existing rules: change them, never replace them.
 Install (Python 3.12 or newer), and add it to the project's dependencies:
 
 ```bash
-pip install "marshal-ai[config] @ git+https://github.com/Aryan-Madaan/marshal"
+pip install "marshal-ai[config]"
 marshal-ai scan .
 ```
 

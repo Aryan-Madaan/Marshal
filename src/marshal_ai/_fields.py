@@ -13,7 +13,10 @@ def _clean(value: Any, limit: int = 256) -> str:
     """A string from a file, short and unable to break or forge a printed line."""
     if not isinstance(value, str):
         return ""
-    text = _terminal_safe(value[:limit]).replace("\u2028", " ").replace("\u2029", " ")
+    text = value[:limit]
+    if text.isprintable():  # nothing below could change it, and this runs several times per log line
+        return text
+    text = _terminal_safe(text).replace("\u2028", " ").replace("\u2029", " ")
     return text.encode("utf-8", "backslashreplace").decode("utf-8")
 
 

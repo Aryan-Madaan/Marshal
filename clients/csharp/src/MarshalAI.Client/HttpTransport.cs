@@ -18,6 +18,8 @@ internal sealed class HttpTransport : ITransport, IDisposable
             UseProxy = proxy is not null,
             Proxy = proxy,
             MaxResponseHeadersLength = 64, // KiB
+            // The server closes idle connections after 2 seconds.
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(1),
             // So that a long-lived client notices DNS changes.
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         })

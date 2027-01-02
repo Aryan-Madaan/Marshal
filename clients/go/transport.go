@@ -58,7 +58,7 @@ func newHTTPTransport(address, token string, options Options) (*httpTransport, e
 				ForceAttemptHTTP2:   true,
 				MaxConnsPerHost:     connections,
 				MaxIdleConnsPerHost: connections,
-				IdleConnTimeout:     30 * time.Second,
+				IdleConnTimeout:     time.Second, // the server closes idle connections after 2
 			},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},

@@ -1410,3 +1410,28 @@ people, is the safe side. A high-risk use is refused until `start()` has seen a
 durable sink, a stop switch and a person-answered approval handler, because a
 policy cannot see how its guard was built. The dates are not enforced in code:
 applying a check early is harmless, and dates have already moved once.
+
+## v0.33: direct calls, connections and speed
+
+**Direct requests are refused by host, inside the process.** `enable()` wraps
+the places Python's HTTP and websocket libraries send from, so a forgotten
+`httpx.post` to a provider is caught without naming every library. It catches
+mistakes, not an attacker running code in the process; that needs the gateway
+and a firewall rule, and the docs say so.
+
+**LiteLLM is governed at its own decorator**, not at the HTTP layer, because
+only there are the model, prompt and usage readable. Arguments that change the
+model after the check (`fallbacks`, `model_list` and others) are refused.
+
+**Threads share one disk sync, and nobody returns early.** Each `write()` comes
+back only after its own record is committed. WAL is faster again but opt-in: a
+copy of the database file alone could then miss the newest records.
+
+**`serve` keeps a connection only after a perfect request.** Known token, status
+200, strict framing and nothing left over; anything else closes it, so leftover
+bytes are never read as a second request. Clients drop a connection after one
+idle second and the server after two, so a report isn't sent on a closing one.
+
+**Speed is held by exact tests, not by timings in CI.** Shared runners are too
+noisy to compare milliseconds. Tests check instead that `import marshal_ai`
+loads no submodule and that three requests share one connection.

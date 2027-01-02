@@ -69,6 +69,12 @@ these in mind:
 their own small budget and a short deadline, and when the budget is full the oldest one is closed to let the new
 one in, so holding sockets open keeps neither authenticated clients nor /healthz out. A flood of new connections
 faster than a client can send its headers still can: a client refused or cut off must treat that as a refusal.
+
+**Reused connections.** A connection stays open only after a request with a known token was answered 200, was
+framed strictly (HTTP/1.1, plain CRLF header lines, one Content-Length, nothing sent beyond the body) and didn't
+ask to close. Anything else closes it, so leftover bytes are never read as another request. While it waits it
+counts as unauthenticated again, with the same budget and the same short deadline, and every request shows its
+token again.
 """
 
 from __future__ import annotations
@@ -127,6 +133,10 @@ HEADER_TIMEOUT_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 10.0
 _MAX_TOKENS = 10**9
 
+# What a request must look like for its connection to be reused. Stricter than what is accepted: a proxy in
+# front must not be able to see the end of a request anywhere else than this server does.
+_REQUEST_LINE = re.compile(rb"POST /[!-~]* HTTP/1\.1\r\n")
+_HEADER_LINE = re.compile(rb"[A-Za-z0-9!#$%&'*+.^_`|~-]+:[\t -~\x80-\xff]*\r\n")
 _LABEL = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 # Built in because model policies need them and they can't name a destination.
@@ -651,7 +661,16 @@ class _Server(ThreadingHTTPServer):
         self._pending: dict[Any, str] = {}  # unauthenticated socket -> address, oldest first
         self._authenticated: set[Any] = set()
         self._lock = threading.Lock()
+        self.closing = False
         super().__init__(address, _Handler)
+
+    def shutdown(self) -> None:
+        self.closing = True  # or a busy client would keep its connection, and server_close() would wait for it
+        super().shutdown()
+
+    def server_close(self) -> None:
+        self.closing = True
+        super().server_close()
 
     def server_bind(self) -> None:
         TCPServer.server_bind(self)  # skips HTTPServer's reverse DNS lookup
@@ -691,6 +710,13 @@ class _Server(ThreadingHTTPServer):
             self._authenticated.add(request)
         return True
 
+    def rest(self, request: Any, address: str) -> None:
+        """Move an answered connection back to the unauthenticated budget until its next request."""
+        with self._lock:
+            self._authenticated.discard(request)
+        self._slots.release()
+        self._admit_pending(request, address)
+
     def _release(self, request: Any) -> None:
         with self._lock:
             self._pending.pop(request, None)
@@ -712,9 +738,9 @@ class _Server(ThreadingHTTPServer):
 
 
 class _Handler(BaseHTTPRequestHandler):
-    # HTTP/1.0: one request per connection, so nothing is left over to be
-    # parsed as a second request.
-    protocol_version = "HTTP/1.0"
+    protocol_version = "HTTP/1.1"  # see "Reused connections" above: closing is the default in _reply
+    # A reply is two writes; with Nagle's algorithm the second can wait for the client's delayed acknowledgement.
+    disable_nagle_algorithm = True
     server_version = "marshal"
     sys_version = ""
     server: _Server
@@ -729,6 +755,41 @@ class _Handler(BaseHTTPRequestHandler):
         self._deadline = threading.Timer(max(seconds, 0.0), self._hang_up)
         self._deadline.daemon = True
         self._deadline.start()
+
+    def parse_request(self) -> bool:
+        # The stdlib's header parser forgives a lot, so the lines are checked as they arrived.
+        lines = [self.raw_requestline]
+        source = self.rfile
+
+        class Recorder:
+            def readline(self, limit: int = -1) -> bytes:
+                lines.append(source.readline(limit))
+                return lines[-1]
+
+        self.rfile = Recorder()  # type: ignore[assignment]
+        try:
+            parsed = super().parse_request()
+        finally:
+            self.rfile = source
+        self._strict = bool(
+            parsed and _REQUEST_LINE.fullmatch(lines[0]) and lines[-1] == b"\r\n"
+            and all(_HEADER_LINE.fullmatch(line) for line in lines[1:-1])
+        )
+        return parsed
+
+    def handle_expect_100(self) -> bool:
+        return True  # never invite a body before the token has been checked
+
+    def _nothing_left_over(self) -> bool:
+        """Whether the client has sent nothing beyond the request just read."""
+        try:
+            self.connection.settimeout(0)
+            try:
+                return not self.rfile.peek(1)
+            finally:
+                self.connection.settimeout(self.timeout)
+        except OSError:
+            return False
 
     def _hang_up(self) -> None:
         with contextlib.suppress(OSError):
@@ -746,13 +807,17 @@ class _Handler(BaseHTTPRequestHandler):
         # JSON shape, and without its habit of echoing the request.
         self._reply(405 if code == 501 else code, {"error": "bad request"})
 
-    def _reply(self, status: int, body: dict[str, Any]) -> None:
+    def _reply(self, status: int, body: dict[str, Any], keep: bool = False) -> None:
         payload = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Connection", "close")
+        if keep:
+            self.send_header("Keep-Alive", f"timeout={int(HEADER_TIMEOUT_SECONDS)}")
+        else:
+            self.send_header("Connection", "close")  # also sets close_connection
+        self.close_connection = not keep
         self.end_headers()
         self.wfile.write(payload)
 
@@ -797,7 +862,16 @@ class _Handler(BaseHTTPRequestHandler):
             self._discard()
             return
         self._deadline.cancel()
-        self._reply(*self.server.service.handle(self.command, self.path, headers, body))
+        status, answer = self.server.service.handle(self.command, self.path, headers, body)
+        keep = (
+            status == 200 and client is not None and self._strict and not self.close_connection
+            and not self.server.closing and self._nothing_left_over()
+        )
+        self._reply(status, answer, keep)
+        if keep:
+            self.server.rest(self.connection, self.client_address[0])
+            self._started = time.monotonic()
+            self._arm(min(HEADER_TIMEOUT_SECONDS, REQUEST_TIMEOUT_SECONDS))
 
     def _discard(self) -> None:
         """Closing with unread input resets the connection, and the client

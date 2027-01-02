@@ -76,6 +76,10 @@ reported, which can take up to the timeout.
 - `-Djdk.httpclient.enableAllMethodRetry=true` would let the JDK resend
   requests. Don't set it.
 - A `BigDecimal` the service would round is refused; send it as a string.
+- The server closes idle connections after 2 seconds, and the JDK's client keeps
+  them longer. If your agent reports outcomes at long intervals, start the JVM
+  with `-Djdk.httpclient.keepalive.timeout=1`, so that a report is never sent on
+  a connection that is just closing.
 - Requests use HTTP/1.1. There is no asynchronous API.
 
 ## Test

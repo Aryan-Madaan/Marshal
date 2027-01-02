@@ -127,6 +127,7 @@ impl HttpTransport {
             .http_status_as_error(false)
             .max_idle_connections(16)
             .max_idle_connections_per_host(16)
+            .max_idle_age(std::time::Duration::from_secs(1)) // the server closes idle connections after 2
             .user_agent("marshal-rust")
             .tls_config(tls)
             .build();

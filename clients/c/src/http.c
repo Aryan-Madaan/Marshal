@@ -145,6 +145,9 @@ static marshal_status http_post(void *ctx, const marshal_request *request, marsh
     SET(CURLOPT_USERAGENT, "marshal-c");
     /* One kept connection per handle, so a lost decision is asked again once at most. */
     SET(CURLOPT_MAXCONNECTS, 1L);
+#if LIBCURL_VERSION_NUM >= 0x074100
+    SET(CURLOPT_MAXAGE_CONN, 1L); /* the server closes idle connections after 2 seconds */
+#endif
     if (h->ca_file) SET(CURLOPT_CAINFO, h->ca_file);
     if (request->cancelled) {
         SET(CURLOPT_XFERINFOFUNCTION, progress);

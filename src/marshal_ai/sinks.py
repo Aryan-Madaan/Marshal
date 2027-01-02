@@ -55,11 +55,13 @@ import tempfile
 import threading
 import time
 import zlib
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Iterator, Optional, Sequence
+from typing import Any, Iterable, Iterator, Optional, Sequence
 
+from marshal_ai._sqlite import enable_wal
 from marshal_ai.audit import AuditableEvent, AuditSink, acted_for, decode_entry, is_denied
 
 # `decode_entry` (audit.py) turns a decoded JSON dict back into the right
@@ -152,7 +154,7 @@ _GENESIS = ChainAnchor(count=0, head_hash=GENESIS_HASH)
 
 
 def _verify_chain(
-    rows: Sequence[Sequence[Any]],
+    rows: Iterable[Sequence[Any]],
     anchor: Optional[ChainAnchor] = None,
     checkpoints: Sequence[ChainAnchor] = (_GENESIS,),
 ) -> ChainVerificationResult:
@@ -168,6 +170,8 @@ def _verify_chain(
         return ChainVerificationResult(False, checked, seq, kind, principal_id, reason)
 
     expected_prev = base.head_hash
+    checked = 0
+    anchored_row: tuple[Optional[Sequence[Any]], Optional[str]] = (None, None)  # (row, its hash)
     for checked, row in enumerate(rows, start=1):
         data, stored_prev, stored_hash = row[3:6]
         if stored_prev != expected_prev:
@@ -185,31 +189,32 @@ def _verify_chain(
                 row,
             )
         expected_prev = stored_hash
+        if anchor is not None and base.count + checked == anchor.count:
+            anchored_row = (row, stored_hash)
 
     if anchor is not None:
-        total = base.count + len(rows)
+        total = base.count + checked
         if total < anchor.count:
             return broken(
-                len(rows),
+                checked,
                 f"chain holds {total} records but the anchor commits to {anchor.count} "
                 "— the newest records were deleted, or the file was rolled back",
             )
         row = None
         if anchor.count > base.count:
-            row = rows[anchor.count - base.count - 1]
-            anchored_hash = row[5]
+            row, anchored_hash = anchored_row
         else:
             anchored_hash = {c.count: c.head_hash for c in checkpoints}.get(anchor.count)
             if anchored_hash is None:
                 return broken(
-                    len(rows),
+                    checked,
                     "the anchored record has been archived, so this database alone cannot check it "
                     "— pass the archive files to verify_archive()",
                 )
         if anchored_hash != anchor.head_hash:
-            return broken(len(rows), "record at the anchored position has a different hash — the chain was rewritten", row)
+            return broken(checked, "record at the anchored position has a different hash — the chain was rewritten", row)
 
-    return ChainVerificationResult(ok=True, checked=len(rows))
+    return ChainVerificationResult(ok=True, checked=checked)
 
 
 def _where(
@@ -225,11 +230,15 @@ def _where(
     return (f"WHERE {' AND '.join(clauses)}" if clauses else ""), params
 
 
-def _decode_rows(rows: Sequence[Sequence[str]], on_behalf_of: Optional[str] = None,
+def _decode_rows(rows: list[Any], on_behalf_of: Optional[str] = None,
                  denied_only: bool = False) -> list[AuditableEvent]:
     """`(data,)` rows back into entries, with the filters that depend on
-    the decoded entry rather than on anything indexed."""
-    entries = [decode_entry(json.loads(row[0])) for row in rows]
+    the decoded entry rather than on anything indexed. Takes over `rows`,
+    so each row's text is freed once decoded: a long trail needs much less
+    memory."""
+    for i, row in enumerate(rows):
+        rows[i] = decode_entry(json.loads(row[0]))
+    entries = rows
     if on_behalf_of is not None:
         entries = [e for e in entries if acted_for(e, on_behalf_of)]
     if denied_only:
@@ -283,6 +292,17 @@ def _write_archive(to: Path, records: list[tuple[int, str, str, str]]) -> None:
             os.close(directory)
 
 
+@dataclass(eq=False)  # compared by identity: two records may read the same
+class _Pending:
+    """A record waiting to be committed."""
+
+    kind: str
+    timestamp: float
+    principal_id: str
+    data: str
+    committed: bool = False
+
+
 class SQLiteAuditSink(AuditSink):
     """Persists every audit entry to a local SQLite database file —
     stdlib `sqlite3`, no new dependency. Survives process restart: a new
@@ -306,12 +326,24 @@ class SQLiteAuditSink(AuditSink):
     appends inside one `BEGIN IMMEDIATE` transaction, so the chain can't
     fork. SQLite file locking is not dependable on network filesystems —
     for writers on several hosts use `PostgresAuditSink`.
+
+    `wal=True` is for a busy server with several processes writing one
+    trail: writes are several times faster there, and readers don't hold
+    writers up. Each commit is still synced (synchronous=FULL). The price is
+    that **the database file alone is then not the whole record**: the
+    newest entries can be in `<name>-wal`. To copy it as evidence, copy both
+    while nothing is writing, or stop the writers, or first run
+    `PRAGMA wal_checkpoint(TRUNCATE)` and check it wasn't busy; `sqlite3
+    <name> ".backup copy.db"` is always complete. A copy that lacks the
+    -wal file still verifies, as a shorter chain: only an `anchor()` shows
+    it. The mode is stored in the file and stays for later openers.
     """
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, wal: bool = False) -> None:
         self._path = Path(path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        self._queue: "deque[_Pending]" = deque()
         # check_same_thread=False: safe because every access (read or
         # write) below is serialized through self._lock — the same
         # single-connection-plus-lock shape sqlite3's own docs recommend
@@ -341,6 +373,20 @@ class SQLiteAuditSink(AuditSink):
             "CREATE INDEX IF NOT EXISTS idx_audit_entries_timestamp "
             "ON audit_entries(timestamp)"
         )
+        # Empty the rollback journal after each write instead of deleting and
+        # recreating it, which costs a directory sync per record. SQLite syncs
+        # the emptied journal (synchronous=FULL), so a committed record is as
+        # durable as before, the database is still the only file that holds
+        # records, and processes using either mode can share it. A trail put
+        # into WAL mode stays there.
+        if wal:
+            enable_wal(self._conn)
+        mode = self._conn.execute("PRAGMA journal_mode").fetchone()[0]
+        if mode == "delete":
+            self._conn.execute("PRAGMA journal_mode=TRUNCATE")
+        elif mode == "wal":
+            # Some SQLite builds default to NORMAL here, which can lose the last records on power loss.
+            self._conn.execute("PRAGMA synchronous=FULL")
 
     @contextmanager
     def _transaction(self, mode: str = "") -> Iterator[None]:
@@ -369,23 +415,51 @@ class SQLiteAuditSink(AuditSink):
         return row[0] if row is not None else self._checkpoints()[-1].head_hash
 
     def write(self, entry: AuditableEvent) -> None:
+        """Returns once the record is committed. Records that other threads
+        queued while the last commit ran share the next one, so threads don't
+        each wait for their own disk sync."""
         data = entry.to_dict()
-        canonical = _canonical_json(data)
-        with self._transaction("IMMEDIATE"):
+        mine = _Pending(data["kind"], entry.timestamp, entry.principal_id, _canonical_json(data))
+        self._queue.append(mine)
+        with self._lock:
+            if mine.committed:  # by the thread that held the lock before this one
+                return
+            # Only the lock holder takes from the queue. `mine` is missing from
+            # it if a batch it was in failed.
+            batch = [self._queue.popleft() for _ in range(len(self._queue))]
+            if mine not in batch:
+                batch.append(mine)
+            try:
+                self._commit(batch)
+            except Exception:
+                if len(batch) == 1:
+                    raise
+                # One bad record or a passing error must not fail the others:
+                # write only our own now; each other thread still finds its
+                # record uncommitted, writes it itself and sees its own error.
+                self._commit([mine])
+
+    def _commit(self, batch: "list[_Pending]") -> None:
+        """Append `batch` to the chain in one transaction. The caller holds
+        the lock."""
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
             prev_hash = self._head()
-            self._conn.execute(
-                "INSERT INTO audit_entries "
-                "(kind, timestamp, principal_id, data, prev_hash, hash) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    data["kind"],
-                    entry.timestamp,
-                    entry.principal_id,
-                    canonical,
-                    prev_hash,
-                    _hash_link(prev_hash, canonical),
-                ),
-            )
+            for record in batch:
+                record_hash = _hash_link(prev_hash, record.data)
+                self._conn.execute(
+                    "INSERT INTO audit_entries "
+                    "(kind, timestamp, principal_id, data, prev_hash, hash) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (record.kind, record.timestamp, record.principal_id, record.data, prev_hash, record_hash),
+                )
+                prev_hash = record_hash
+            self._conn.execute("COMMIT")
+        finally:
+            if self._conn.in_transaction:
+                self._conn.execute("ROLLBACK")
+        for record in batch:
+            record.committed = True
 
     def all_entries(self) -> list[AuditableEvent]:
         with self._lock:
@@ -465,10 +539,27 @@ class SQLiteAuditSink(AuditSink):
             params,
         ).fetchall()
 
+    def _pages(self, last: Optional[int], size: int = 5000) -> Iterator[tuple[Any, ...]]:
+        """The rows up to `seq` `last`, oldest first, a page at a time: memory
+        stays flat, and writers aren't blocked for the whole of a long read."""
+        after: Optional[int] = None
+        while last is not None:
+            lower, params = ("", [last]) if after is None else ("AND seq > ?", [last, after])
+            with self._lock:
+                page = self._conn.execute(
+                    "SELECT seq, kind, principal_id, data, prev_hash, hash FROM audit_entries "
+                    f"WHERE seq <= ? {lower} ORDER BY seq ASC LIMIT {size}",
+                    params,
+                ).fetchall()
+            if not page:
+                return
+            yield from page
+            after = page[-1][0]
+
     def verify(self, anchor: Optional[ChainAnchor] = None) -> ChainVerificationResult:
         """Walk the stored chain in insertion order and identify the
         first record where the recorded chain and a freshly recomputed
-        chain diverge.
+        chain diverge. It covers the records present when it starts.
 
         For each record in turn: its stored `prev_hash` must equal the
         *previous* record's stored `hash` (catches a deleted or
@@ -506,10 +597,15 @@ class SQLiteAuditSink(AuditSink):
         tell a real archive from a forged one, keep each
         `ArchiveResult.anchor` (and the archive files) elsewhere.
         """
-        with self._transaction():
-            checkpoints = self._checkpoints()
-            rows = self._rows()
-        return _verify_chain(rows, anchor, checkpoints)
+        while True:
+            with self._transaction():
+                checkpoints = self._checkpoints()
+                last = self._conn.execute("SELECT MAX(seq) FROM audit_entries").fetchone()[0]
+            result = _verify_chain(self._pages(last), anchor, checkpoints)
+            with self._transaction():
+                if self._checkpoints() == checkpoints:
+                    return result
+            # archive() removed records while they were being read: start over.
 
     def archive(self, before: float, to: str | Path) -> ArchiveResult:
         """Move the oldest records to a new gzip JSONL file at `to` and out
@@ -560,6 +656,8 @@ class SQLiteAuditSink(AuditSink):
             )
             self._conn.execute("INSERT INTO audit_checkpoints VALUES (?, ?, ?)", (done.count, done.head_hash, time.time()))
             self._conn.execute("DELETE FROM audit_entries WHERE seq <= ?", (rows[-1][0],))
+        with self._lock:  # in WAL mode the deleted records' old pages are still in the log
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return ArchiveResult(len(rows), to, done)
 
     def close(self) -> None:

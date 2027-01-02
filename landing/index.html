@@ -118,7 +118,7 @@ lock the account's password</pre></div>
   <div class="scroll table"><table>
     <thead><tr><th>Where</th><th>What Marshal does there</th></tr></thead>
     <tbody>
-    <tr><th>AI agents</th><td>Allows, holds or stops each action. Limits spending and loops. Quarantines an agent that keeps trying. Works with LangChain, the Claude and OpenAI agent kits, Google ADK, CrewAI, MCP and more, or over HTTP from any language.</td></tr>
+    <tr><th>AI agents</th><td>Allows, holds or stops each action. Limits spending and loops. Quarantines an agent that keeps trying. Works with LangChain, the Claude and OpenAI agent kits, Google ADK, CrewAI, LiteLLM, MCP and more, or over HTTP from any language.</td></tr>
     <tr><th>Your documents</th><td>Shows an agent only what the person it works for may see, across eight vector databases.</td></tr>
     <tr><th>AWS, Azure, Google, Oracle, Alibaba</th><td>Explains a risky Terraform plan before you apply it. Shows the clouds’ own alerts. Reads the activity logs you export and flags guessed passwords, new admin rights, logging switched off and data opened to the internet.</td></tr>
     <tr><th>GitHub and Linux servers</th><td>The same, from your organisation’s audit log and your servers’ sign-in logs. On a server, also finds software with known holes.</td></tr>
@@ -138,9 +138,27 @@ lock the account's password</pre></div>
     <tr><th>People make the big decisions</th><td>Holds the call until someone approves, and records who.</td></tr>
     <tr><th>Protect children’s data</th><td>Asks for the parent’s consent you have verified. Under India’s rules, refuses tracking and targeted ads.</td></tr>
     <tr><th>Stay within budget</th><td>Refuses further AI calls once the limit is reached.</td></tr>
+    <tr><th>Different rules for each company, team and country</th><td>Applies every layer that fits. The strictest answer wins, and an exception has an owner and an end date.</td></tr>
+    <tr><th>Only some people may approve</th><td>Each approver signs in and can decide only what their role allows.</td></tr>
     <tr><th>Show what happened</th><td>Produces activity and data-transfer reports from the record.</td></tr>
     </tbody></table></div>
-  <p style="margin-top:26px">Starting points for EU GDPR and India’s DPDP Act are included. They help with named duties. They don’t make you compliant on their own, and they aren’t legal advice. <a href="https://github.com/Aryan-Madaan/Marshal/blob/master/docs/privacy-laws.md">See which duties, and what stays with you</a>.</p>
+  <p style="margin-top:26px">Starting points for EU GDPR, India’s DPDP Act and the EU AI Act are included. They help with named duties. Marshal does not classify your AI system, they don’t make you compliant on their own, and they aren’t legal advice. <a href="https://github.com/Aryan-Madaan/Marshal/blob/master/docs/privacy-laws.md">See which duties, and what stays with you</a>.</p>
+</div></section>
+
+<section class="band slab" id="map"><div class="page">
+  <h2>Your agents, on one map</h2>
+  <p>See every agent, tool and decision, what could go wrong, and which rules apply. Add a guardrail without writing code, then hand it to your developers as rules, Python, TypeScript or Go.</p>
+<pre style="margin-top:26px">marshal-ai ui</pre>
+  <p style="margin-top:26px">It opens in your browser and runs only on your computer. <a href="https://github.com/Aryan-Madaan/Marshal/blob/master/docs/builder.md">Read how the builder works</a>.</p>
+</div></section>
+
+<section class="band" id="fit"><div class="page">
+  <h2>Fits how you already build</h2>
+  <div class="two" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))">
+    <div><h3>No code to change</h3><p style="margin-top:12px">Point your agent at the Marshal gateway with one setting. Its tools and AI calls then follow your rules. <a href="https://github.com/Aryan-Madaan/Marshal/blob/master/docs/gateway.md">Set up the gateway</a>.</p></div>
+    <div><h3>Any language</h3><p style="margin-top:12px">Use Python directly, or the small clients for TypeScript, Go, Rust, C, C++, Java and C#. <a href="https://github.com/Aryan-Madaan/Marshal/tree/master/clients">See the clients</a>.</p></div>
+    <div><h3>Your AI coding tool</h3><p style="margin-top:12px">Ask Claude Code or a similar tool to add Marshal. It comes with instructions written for them. <a href="https://github.com/Aryan-Madaan/Marshal/blob/master/docs/ai-assistants.md">Use it with an AI tool</a>.</p></div>
+  </div>
 </div></section>
 
 <section class="band slab"><div class="page">
@@ -159,7 +177,7 @@ lock the account's password</pre></div>
 <section class="band last"><div class="page">
   <h2>Try it on your project</h2>
   <p>Needs Python 3.12 or newer.</p>
-<pre>pip install "marshal-ai[config] @ git+https://github.com/Aryan-Madaan/marshal"
+<pre>pip install "marshal-ai[config]"
 marshal-ai scan .</pre>
   <div class="actions"><a class="button main" href="https://github.com/Aryan-Madaan/Marshal#start-in-three-steps">Read the guide</a><a class="button" href="plan.html">See the product plan</a></div>
 </div></section>

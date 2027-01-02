@@ -169,7 +169,8 @@ curl -s http://127.0.0.1:8787/v1/tools/authorize -H "Authorization: Bearer $MARS
 an error or a timeout, as no. The server config, not the request, decides
 which agents a client may act as, their attributes, and how risky each tool
 is. The service speaks plain HTTP on this machine only by default, so put
-TLS in a proxy in front of it.
+TLS in a proxy in front of it. Reuse the connection between requests: the
+server closes it after 2 seconds idle, or after any error.
 
 `requests_per_minute` stops one busy app from crowding out the others. It is
 counted per service process, and never refuses a report about something that

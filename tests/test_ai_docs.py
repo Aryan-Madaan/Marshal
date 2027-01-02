@@ -110,8 +110,8 @@ def sandbox(tmp_path):
     tools.mkdir()
     project.mkdir()
     _shim(tools, "marshal-ai", f'exec "{sys.executable}" -m marshal_ai.cli "$@"')
-    # Installing needs the network; the address itself is checked below.
-    _shim(tools, "pip", '[ "$1" = install ] && echo "$2" | grep -q "github.com/Aryan-Madaan/marshal"')
+    # Installing needs the network; the name is checked here.
+    _shim(tools, "pip", '[ "$1" = install ] && echo "$2" | grep -q "^marshal-ai"')
     # Downloads come from this checkout: the file must exist at that path.
     _shim(tools, "curl", f'case "$2" in {RAW}*) cp "{ROOT}/${{2#{RAW}}}" "$4";; *) exit 1;; esac')
     env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",

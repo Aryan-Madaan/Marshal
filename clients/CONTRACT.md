@@ -52,7 +52,9 @@ result, return the checked result. Names follow each language's habits.
    The service refuses a request over 256 KiB, so a larger tool result is
    withheld after the tool has run: have tools return less, or a reference.
 7. **No dependencies** beyond the standard library where that is realistic.
-8. **Speed:** reuse connections when the server allows it. Never add a call
+8. **Speed:** reuse connections when the server allows it, and drop one that
+   has been idle for a second: the server closes it after two, and a report
+   sent at that moment would be lost. Never add a call
    the caller didn't need.
 
 Numbers, text and nesting in `arguments` must arrive unchanged: approvals

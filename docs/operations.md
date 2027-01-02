@@ -41,6 +41,18 @@ Run `python examples/operations_example.py` for a full shift: an outage,
 the health report, a CLI quarantine, blast radius and unit cost, and a
 red-team gate that catches a missing rate limit.
 
+## Files beside the audit trail
+
+Marshal keeps an empty `audit.db-journal` beside the trail. Leave it there.
+
+If several processes write one trail, `SQLiteAuditSink("audit.db", wal=True)`
+is much faster. The newest records may then be in `audit.db-wal`, so don't copy
+`audit.db` alone. This always makes a complete copy:
+
+```bash
+sqlite3 audit.db ".backup copy.db"
+```
+
 ## Stop everything
 
 ```bash

@@ -18,24 +18,34 @@ could print the right answers. So check from outside, before the first run.
 
 ## Before you install
 
-1. Use this address only: `https://github.com/Aryan-Madaan/marshal`.
-   Marshal is **not on PyPI yet**. A package called `marshal-ai` there today
-   would not be ours.
-2. Install one exact commit, not "whatever is newest". Pick one on GitHub
-   whose tests passed, and use its full 40-character id:
+1. The package is `marshal-ai` on PyPI, and the source is
+   `https://github.com/Aryan-Madaan/marshal`. Nothing else is ours. Check the
+   spelling: lookalike names are a common trick.
+2. Install one exact version, not "whatever is newest":
 
    ```bash
-   pip install "marshal-ai[config] @ git+https://github.com/Aryan-Madaan/marshal@<full commit id>"
+   pip install "marshal-ai[config]==<version>"
    ```
 
-   Git checks the content against that id, so the same id is always the
-   same code.
-3. Read what you install, or have someone do it. The core has no
-   dependencies, so there is nothing else to read.
+3. Check that our repository built it. Each release carries a signed record of
+   the repository and commit it came from. This checks it without running
+   Marshal:
 
-Releases will carry a signed record of which repository and commit built
-them. Once there is one, `gh attestation verify <file> --repo
-Aryan-Madaan/marshal` checks it without running Marshal.
+   ```bash
+   pip download --no-deps marshal-ai==<version>
+   gh attestation verify marshal_ai-<version>-py3-none-any.whl --repo Aryan-Madaan/marshal
+   ```
+
+   It proves where the file came from, not that the code is free of mistakes.
+4. Read what you install, or have someone do it. The core has no
+   dependencies. `[config]` adds one, PyYAML.
+
+Rather build from source? Pick a commit whose tests passed and use its full
+40-character id, so the same id is always the same code:
+
+```bash
+pip install "marshal-ai[config] @ git+https://github.com/Aryan-Madaan/marshal@<full commit id>"
+```
 
 ## After you install
 

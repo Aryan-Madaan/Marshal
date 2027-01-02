@@ -86,10 +86,26 @@ details ul { margin: 10px 0 0; padding-left: 1.1em; color: var(--ink-2); } detai
       <dt>What we built</dt><dd>Three commands: <code>scan</code>, <code>init</code> and <code>defend</code>. Each explains what is wrong, why, and what to do.</dd>
       <dt>What we learned</dt><dd>“No problems found” is dangerous on its own. Reports should list what they did not check. Now they do.</dd></dl>
       <details><summary>Releases</summary><ul><li>v0.26: plain-language project check</li><li>v0.27: detect an attack and contain the agent</li><li>v0.28: safe rules from a few questions</li></ul></details></article>
-    <article class="stand" data-n="6"><h3>Look beyond agents</h3><p class="when">January 2027, v0.29 to v0.30</p>
+    <article class="stand" data-n="6"><h3>Look beyond agents</h3><p class="when">January 2027, v0.29</p>
       <dl><dt>Question</dt><dd>An agent is only one way in. What about the rest of the company?</dd>
       <dt>What we built</dt><dd>Break-in detection from AWS, Azure, Google Cloud, GitHub and Linux logs, in the same report.</dd>
       <dt>What we learned</dt><dd>A tool that holds keys to every cloud is worth stealing. Marshal reads exported files and holds none.</dd></dl></article>
+    <article class="stand" data-n="7"><h3>Every cloud, before and after a change</h3><p class="when">January 2027, v0.30</p>
+      <dl><dt>Question</dt><dd>Can we catch a risky change before it goes live?</dd>
+      <dt>What we built</dt><dd>Terraform plan checks and each cloud’s own security alerts, in one report. Oracle and Alibaba joined AWS, Azure and Google.</dd>
+      <dt>What we learned</dt><dd>The clouds differ more than their feature lists suggest. Every gap is named in the report.</dd></dl></article>
+    <article class="stand" data-n="8"><h3>Set up by picking numbers</h3><p class="when">January 2027, v0.31</p>
+      <dl><dt>Question</dt><dd>Can someone start without reading a guide?</dd>
+      <dt>What we built</dt><dd>Type <code>marshal-ai</code> and answer a few questions. One settings file holds your choices.</dd>
+      <dt>Still to prove</dt><dd>That people with no security background manage it. We have not tested that with real users yet.</dd></dl></article>
+    <article class="stand" data-n="9"><h3>Know what is installed, and which duties apply</h3><p class="when">January 2027, v0.32</p>
+      <dl><dt>Question</dt><dd>Which software here has known holes, and which duties can a rule help with?</dd>
+      <dt>What we built</dt><dd>Checks for unsafe software on a machine or in a container’s parts list. Starting rules for EU GDPR, India’s DPDP Act and the EU AI Act.</dd>
+      <dt>What we learned</dt><dd>An independent audit found calls that Marshal claimed to cover and didn’t, and wording that was too strong. Both are fixed.</dd></dl></article>
+    <article class="stand" data-n="10"><h3>Fit any team, language and rulebook</h3><p class="when">January 2027, v0.33</p>
+      <dl><dt>Question</dt><dd>What about people who don’t write Python, or don’t write code?</dd>
+      <dt>What we built</dt><dd>A visual map of your agents where you add guardrails. A gateway that needs no code. Clients for seven more languages. Rules in layers for company, team and country. Approvers with roles.</dd>
+      <dt>What we learned</dt><dd>Speed has to be protected by tests. Marshal now starts several times faster than it did a version ago.</dd></dl></article>
   </div>
 </div></section>
 
@@ -99,20 +115,17 @@ details ul { margin: 10px 0 0; padding-left: 1.1em; color: var(--ink-2); } detai
   <h2>What comes next</h2>
   <p>In order, without dates. A stage is done when its test is met, not when a day arrives.</p>
   <div class="route ahead">
-    <article class="stand" data-n="7"><h3>Every cloud, before and after a change</h3><p class="when">Being built, v0.30</p>
-      <dl><dt>For you</dt><dd>See a risky Terraform change before it goes live. Get each cloud’s own security alerts in one report. Oracle and Alibaba join AWS, Azure and Google.</dd>
-      <dt>Done when</dt><dd>Each check catches a planted problem on every cloud it claims to cover, and every gap is named in the report.</dd></dl></article>
-    <article class="stand" data-n="8"><h3>Set up by picking numbers</h3><p class="when">Being built, v0.31</p>
-      <dl><dt>For you</dt><dd>Type <code>marshal-ai</code> and answer a few questions. One settings file holds your choices.</dd>
-      <dt>Done when</dt><dd>Someone with no security background protects an agent without opening a guide.</dd></dl></article>
-    <article class="stand" data-n="9"><h3>Know what is installed, and what is unsafe</h3><p class="when">First part being built, v0.32. Collecting from clouds follows in v0.33</p>
-      <dl><dt>For you</dt><dd>Known security holes and retired Python or Node versions on servers, in containers and in cloud services. Azure apps anyone can open without signing in.</dd>
+    <article class="stand" data-n="11"><h3>Sign in with your company account</h3><p class="when">Being built, v0.34</p>
+      <dl><dt>For you</dt><dd>Approvers use the sign-in they already have, such as Microsoft, Google or Okta, and their company groups set what they may approve.</dd>
+      <dt>Done when</dt><dd>A forged, expired or borrowed sign-in is refused in every case we can think of, and someone who leaves the company loses access.</dd></dl></article>
+    <article class="stand" data-n="12"><h3>Collect from your clouds</h3><p class="when">Planned</p>
+      <dl><dt>For you</dt><dd>Unsafe software and retired Python or Node versions across your cloud services, without visiting each machine. Azure apps anyone can open without signing in.</dd>
       <dt>Done when</dt><dd>It agrees with established scanners on the same list, and turns hundreds of warnings into the few upgrades that matter.</dd></dl></article>
-    <article class="stand" data-n="10"><h3>Connect once, keep watching</h3><p class="when">Planned</p>
+    <article class="stand" data-n="13"><h3>Connect once, keep watching</h3><p class="when">Planned</p>
       <dl><dt>For you</dt><dd>Marshal fetches new logs with the sign-in you already have, reading only, and messages you when something is wrong.</dd>
       <dt>Done when</dt><dd>A planted break-in reaches a person’s phone or chat without anyone running a command.</dd></dl></article>
-    <article class="stand" data-n="11"><h3>Version 1.0: safe to depend on</h3><p class="when">Planned</p>
-      <dl><dt>For you</dt><dd>A stable release you can install by name, tested on real logs from every cloud.</dd>
+    <article class="stand" data-n="14"><h3>Version 1.0: safe to depend on</h3><p class="when">Planned</p>
+      <dl><dt>For you</dt><dd>A stable release, tested on real logs from every cloud.</dd>
       <dt>Done when</dt><dd>Independent experts have audited it and their serious findings are fixed.</dd></dl></article>
   </div>
 </div></section>

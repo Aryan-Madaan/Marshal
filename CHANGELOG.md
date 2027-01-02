@@ -46,13 +46,15 @@ Marshal is in alpha: the API can change between versions.
   `enable()` now governs LiteLLM used as a library, and refuses requests your
   code sends straight to a model provider (HTTP and websockets).
   Faster: `import marshal_ai` takes about a sixth of the time, threads share
-  disk syncs, and `verify` uses a few megabytes however long the trail is.
+  disk syncs, and `verify` reads a long
+  trail a page at a time (32 MB for a million records, down from 979).
   **Before you upgrade:** if you call a provider outside the covered SDKs, such
   as `boto3` Bedrock, name its host in `allow_ungoverned={"host:..."}` or pass
   `network_check=False` to `enable()`. `marshal-ai serve` now keeps a connection
   open for 2 seconds after an answer, so a client that reads until the
-  connection closes should send `Connection: close`. Saving in the builder writes a new audit entry,
-  `policy_change`. Earlier versions can't read a trail that contains one.
+  connection closes should send `Connection: close`. Saving in the builder
+  writes a new audit entry, `policy_change`. Earlier versions can't read a
+  trail that contains one.
   Made for AI coding tools: an `add-marshal` skill, `AGENTS.md` and
   `llms.txt`. `marshal-ai schema` prints a JSON Schema for policy files and
   `marshal.yaml`, so editors complete and check them. Errors for misspelled
