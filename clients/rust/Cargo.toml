@@ -1,0 +1,19 @@
+[package]
+name = "marshal-client"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Official Rust client for Marshal: ask before an AI agent's tool runs."
+license = "MIT"
+repository = "https://github.com/Aryan-Madaan/Marshal"
+readme = "README.md"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# "~": the token guard in transport.rs uses ureq's `unversioned` API, which may change in a minor release.
+ureq = { version = "~3.6", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+log = "0.4"
