@@ -1360,15 +1360,20 @@ def scan_project(path: "str | Path", user_config: bool = False) -> ScanReport:
     return ScanReport(findings, checked, not_checked, suppressed)
 
 
-def render_scan_markdown(report: ScanReport, title: str = "Security check") -> str:
+def render_scan_markdown(report: ScanReport, title: str = "Security check", warning: str = "") -> str:
     """Worst first, readable in a terminal or as markdown. Every line is
-    terminal-safe: names in it come from the project being judged."""
+    terminal-safe: names in it come from the project being judged. `warning`
+    says a main check did not run, and replaces "no problems found"."""
     meaning = {"critical": "fix now", "high": "fix soon", "medium": "worth fixing", "low": "good to know"}
     lines = [f"# {title}", ""]
     if report.findings:
         totals = ", ".join(f"{n} {s}" for s in SEVERITIES
                            if (n := sum(f.severity == s for f in report.findings)))
         lines.append(f"**{len(report.findings)} problem(s) found: {totals}.**")
+        if warning:
+            lines.append(f"**{warning}**")
+    elif warning:
+        lines.append(f"**{warning}**")
     else:
         lines.append("**No problems found by these checks.** That is not a guarantee: see what was not checked.")
     for number, f in enumerate(report.findings, 1):

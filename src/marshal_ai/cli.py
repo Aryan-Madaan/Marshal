@@ -20,6 +20,8 @@ Usage:
     marshal-ai grants revoke grants.db g-1a2b --as oncall@company --reason "done"
     marshal-ai alerts list alerts.db
     marshal-ai alerts ack alerts.db health:tool:wire_transfer --as oncall@company --reason "on it"
+    marshal-ai machine --update-db                # known holes and end-of-life software on this computer
+    marshal-ai machine --sbom image.cdx.json --fail-on high
     marshal-ai health audit.db --window 900
     marshal-ai defend audit.db                   # what is attacking? (dry run)
     marshal-ai defend audit.db --quarantine quarantine.db --contain high --alerts alerts.db
@@ -728,6 +730,48 @@ def cmd_scan(args: argparse.Namespace) -> None:
     print(json.dumps(report.to_dict(), indent=2) + "\n" if args.json else render_scan_markdown(report), end="")
     if args.fail_on and report.failed(args.fail_on):
         raise SystemExit(1)
+
+
+def cmd_machine(args: argparse.Namespace) -> None:
+    from marshal_ai.machine import check
+    from marshal_ai.osv import ECOSYSTEMS, update
+    from marshal_ai.scan import render_scan_markdown
+    from marshal_ai.software import Inventory, read_machine, read_project, read_sbom
+
+    inventory = Inventory()
+    try:
+        for file in args.sbom:
+            inventory.extend(read_sbom(file))
+        if args.project:
+            inventory.extend(read_project(args.project))
+    except (OSError, ValueError) as exc:
+        print(_terminal_safe(str(exc)), file=sys.stderr)
+        raise SystemExit(2)
+    if args.sbom or args.project:
+        inventory.not_checked.append("this computer itself (run without --sbom and --project to check it)")
+    else:
+        inventory.extend(read_machine())
+
+    if args.update_db:
+        needed = sorted({s.ecosystem.split(":")[0] for s in inventory.software} & set(ECOSYSTEMS))
+        print(f"Downloading the vulnerability list for: {', '.join(needed) or 'nothing (no packages found)'}",
+              file=sys.stderr)
+        for ecosystem, error in update(needed).items():
+            if error:
+                print(_terminal_safe(f"{ecosystem}: download failed, {error}"), file=sys.stderr)
+    result = check(inventory)
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=2))
+    else:
+        warning = "" if result.complete else "Vulnerabilities were NOT fully checked: see what was not checked."
+        print(render_scan_markdown(result.report, "Installed software check", warning), end="")
+    if args.fail_on:
+        if result.report.failed(args.fail_on):
+            raise SystemExit(1)
+        if not result.complete:  # a check that did not happen must not pass a build
+            raise SystemExit(2)
+
+
 def cmd_plan(args: argparse.Namespace) -> None:
     from marshal_ai.scan import render_scan_markdown
     from marshal_ai.terraform import PlanError, check_plan_file
@@ -954,6 +998,19 @@ def build_parser() -> argparse.ArgumentParser:
     sc_parser.add_argument("--fail-on", choices=["critical", "high", "medium", "low"],
                           help="Exit 1 if anything this serious is found (for CI)")
     sc_parser.set_defaults(func=cmd_scan)
+
+    m_parser = subparsers.add_parser(
+        "machine", help="Check installed software for known vulnerabilities and versions no longer supported")
+    m_parser.add_argument("--sbom", action="append", default=[], metavar="FILE",
+                          help="Check a CycloneDX or SPDX JSON file (from Syft, Trivy, ...) instead of this computer")
+    m_parser.add_argument("--project", metavar="DIR",
+                          help="Check a project's lock files instead of this computer")
+    m_parser.add_argument("--update-db", action="store_true",
+                          help="First download the public vulnerability list (your package list is not sent)")
+    m_parser.add_argument("--json", action="store_true", help="Machine-readable output")
+    m_parser.add_argument("--fail-on", choices=["critical", "high", "medium", "low"],
+                          help="Exit 1 if anything this serious is found, 2 if the check was incomplete")
+    m_parser.set_defaults(func=cmd_machine)
 
     plan_parser = subparsers.add_parser("plan", help="Say what a Terraform change would do to your cloud, before apply")
     plan_parser.add_argument("path", help="Output of `terraform show -json plan.bin`, or - to read it from stdin")
