@@ -34,6 +34,7 @@ Usage:
     marshal-ai serve-token                      # a client's token, and the digest to configure
     marshal-ai serve policies.yaml --clients service.yaml --audit audit.db --approvals approvals.db
     marshal-ai scan .                           # security check of an agent project
+    marshal-ai plan plan.json --fail-on high    # what a Terraform change would do, before apply
 
 `health`, `inventory`, `replay` and `defend` read a JSONLAuditSink file or a
 SQLiteAuditSink database (`.db`/`.sqlite`); `defend` also reads exported
@@ -629,6 +630,21 @@ def cmd_scan(args: argparse.Namespace) -> None:
     print(json.dumps(report.to_dict(), indent=2) + "\n" if args.json else render_scan_markdown(report), end="")
     if args.fail_on and report.failed(args.fail_on):
         raise SystemExit(1)
+def cmd_plan(args: argparse.Namespace) -> None:
+    from marshal_ai.scan import render_scan_markdown
+    from marshal_ai.terraform import PlanError, check_plan_file
+
+    try:
+        report = check_plan_file(args.path, sys.stdin.buffer)
+    except (PlanError, OSError) as exc:
+        print("\n".join(_terminal_safe(line) for line in str(exc).split("\n")), file=sys.stderr)
+        raise SystemExit(2)
+    print(json.dumps(report.to_dict(), indent=2) + "\n" if args.json
+          else render_scan_markdown(report, "Terraform plan check"), end="")
+    if args.fail_on and report.failed(args.fail_on):
+        raise SystemExit(1)
+
+
 def cmd_init(args: argparse.Namespace) -> None:
     from marshal_ai.starter import run_init
 
@@ -823,6 +839,13 @@ def build_parser() -> argparse.ArgumentParser:
     sc_parser.add_argument("--fail-on", choices=["critical", "high", "medium", "low"],
                           help="Exit 1 if anything this serious is found (for CI)")
     sc_parser.set_defaults(func=cmd_scan)
+
+    plan_parser = subparsers.add_parser("plan", help="Say what a Terraform change would do to your cloud, before apply")
+    plan_parser.add_argument("path", help="Output of `terraform show -json plan.bin`, or - to read it from stdin")
+    plan_parser.add_argument("--json", action="store_true", help="Machine-readable output")
+    plan_parser.add_argument("--fail-on", choices=["critical", "high", "medium", "low"],
+                             help="Exit 1 if anything this serious is found (for CI)")
+    plan_parser.set_defaults(func=cmd_plan)
 
     return parser
 

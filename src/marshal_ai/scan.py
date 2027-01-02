@@ -1360,11 +1360,11 @@ def scan_project(path: "str | Path", user_config: bool = False) -> ScanReport:
     return ScanReport(findings, checked, not_checked, suppressed)
 
 
-def render_scan_markdown(report: ScanReport) -> str:
+def render_scan_markdown(report: ScanReport, title: str = "Security check") -> str:
     """Worst first, readable in a terminal or as markdown. Every line is
     terminal-safe: names in it come from the project being judged."""
     meaning = {"critical": "fix now", "high": "fix soon", "medium": "worth fixing", "low": "good to know"}
-    lines = ["# Security check", ""]
+    lines = [f"# {title}", ""]
     if report.findings:
         totals = ", ".join(f"{n} {s}" for s in SEVERITIES
                            if (n := sum(f.severity == s for f in report.findings)))
