@@ -30,8 +30,8 @@ Marshal is in alpha: the API can change between versions.
   and what each says. `load_project` takes `attributes`, and `run_tool` takes
   `on_behalf_of` and `context`; a project with an `ai_act:` section runs its
   start checks.
-  Clients for TypeScript, Go, Rust, C and C++ (`clients/`). They ask
-  `marshal-ai serve` and never run a tool without a clear yes.
+  Clients for TypeScript, Go, Rust, C, C++, Java and C# (`clients/`). They
+  ask `marshal-ai serve` and never run a tool without a clear yes.
   `marshal-ai gateway mcp` and `gateway models` put your rules in front of an
   agent's tools and model calls with a settings change and no code.
   `marshal-ai ui`: a local visual builder. It maps your agents, shows risks and

@@ -96,8 +96,8 @@ Already using a framework? There are native hooks for LangChain, the Claude
 Agent SDK, OpenAI Agents SDK, Google ADK, Pydantic AI, CrewAI, Microsoft
 Agent Framework, LiteLLM, MCP and A2A. → [Guide](docs/frameworks.md)
 
-Not using Python? There are [clients](clients/) for TypeScript, Go, Rust, C
-and C++, and a plain HTTP service for everything else.
+Not using Python? There are [clients](clients/) for TypeScript, Go, Rust, C,
+C++, Java and C#, and a plain HTTP service for everything else.
 
 **Any language, no code changes.** `marshal-ai gateway mcp -- <your MCP server>`
 puts your rules in front of an agent's tools; `marshal-ai gateway models` does

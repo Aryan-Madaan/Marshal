@@ -61,7 +61,8 @@ and [workflow/](workflow/).
 - [adk_gemini_example.py](adk_gemini_example.py): Google ADK with Gemini
 - [decision_service_example.py](decision_service_example.py): ask Marshal over HTTP, from any language
 - [TypeScript](../clients/typescript/README.md), [Go](../clients/go/README.md),
-  [Rust](../clients/rust/README.md), [C and C++](../clients/c/README.md): each guide starts with an example
+  [Rust](../clients/rust/README.md), [C and C++](../clients/c/README.md),
+  [Java](../clients/java/README.md), [C#](../clients/csharp/README.md): each guide starts with an example
 
 ## Watching and responding
 
