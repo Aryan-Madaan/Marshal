@@ -1,4 +1,4 @@
-/* Official C client for Marshal: https://github.com/Aryan-Madaan/Marshal (MIT, see LICENSE).
+/* Official C client for Marshal: https://github.com/Aryan-Madaan/Marshal (Apache 2.0, see LICENSE).
  *
  * The client holds no rules of its own. It asks `marshal-ai serve` for a decision
  * and obeys it. Only MARSHAL_OK means go; every other status means stop.

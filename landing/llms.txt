@@ -1,6 +1,6 @@
 # Marshal
 
-> An open-source security framework for AI agents (Python, MIT). It allows,
+> An open-source security framework for AI agents (Python, Apache 2.0). It allows,
 > refuses or holds for a person what an agent does, and keeps a record. The
 > package is `marshal-ai`; import `marshal_ai`.
 

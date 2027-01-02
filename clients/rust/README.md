@@ -58,4 +58,4 @@ MARSHAL_PYTHON=/path/to/python-with-marshal cargo test --locked
 cargo test --release --test overhead -- --ignored --nocapture
 ```
 
-MIT licensed, see [LICENSE](../../LICENSE).
+Apache 2.0 licensed, see [LICENSE](LICENSE).

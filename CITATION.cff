@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: If you use Marshal in your work, please cite it like this.
+title: "Marshal: an open-source security framework for AI agents"
+type: software
+authors:
+  - given-names: Aryan
+    family-names: Madaan
+repository-code: https://github.com/Aryan-Madaan/marshal
+license: Apache-2.0

@@ -21,7 +21,9 @@ Marshal is in alpha: the API can change between versions.
 
 ## Releases
 
-- **v0.33** Company, team, country and agent rules work together as
+- **v0.33** **The licence is now Apache 2.0**, which is as free to use as MIT
+  and adds a patent grant and credits in `NOTICE`. Earlier versions stay MIT.
+  Company, team, country and agent rules work together as
   `layers:`. The strictest answer wins, unknown facts count as covered, and
   the only way to loosen a rule is a named, expiring exception in a layer
   that permits them. `marshal-ai explain` shows which rules apply to a call

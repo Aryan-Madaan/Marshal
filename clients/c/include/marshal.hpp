@@ -1,4 +1,4 @@
-// C++17 wrapper for marshal.h, header only. MIT, see LICENSE.
+// C++17 wrapper for marshal.h, header only. Apache 2.0, see LICENSE.
 //
 // Every failure is an exception derived from marshal_ai::Error, so nothing can
 // be mistaken for "allow". A Client may be shared between threads; call

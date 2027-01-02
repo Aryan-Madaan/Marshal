@@ -78,4 +78,4 @@ If only the report after a tool call fails, you still get the result; pass
 MARSHAL_PYTHON=../../.venv/bin/python npm test
 ```
 
-MIT licence: [LICENSE](../../LICENSE).
+Apache 2.0 licence: [LICENSE](LICENSE).

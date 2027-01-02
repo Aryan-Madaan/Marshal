@@ -83,4 +83,4 @@ out/overhead               # build with -DCMAKE_BUILD_TYPE=Release and no saniti
 
 With a clang that ships libFuzzer, add `-DMARSHAL_LIBFUZZER=ON` and run `out/fuzz_json -max_total_time=60`.
 
-MIT licensed, see [LICENSE](../../LICENSE).
+Apache 2.0 licensed, see [LICENSE](../../LICENSE).

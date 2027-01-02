@@ -73,4 +73,4 @@ fails, you still get the result; set `Options.OnReportError` to hear about it.
 MARSHAL_PYTHON=../../.venv/bin/python go test -race ./...
 ```
 
-MIT licence: [LICENSE](../../LICENSE).
+Apache 2.0 licence: [LICENSE](LICENSE).

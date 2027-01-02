@@ -5,7 +5,7 @@
 //! else — refusal, waiting for approval, or no usable answer — stops the call.
 //! Most people only need [`Client::guard`].
 //!
-//! The calls block. MIT licensed, see `LICENSE` in the repository root.
+//! The calls block. Apache 2.0 licensed, see `LICENSE`.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]

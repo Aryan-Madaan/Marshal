@@ -1,6 +1,6 @@
 # Working on Marshal
 
-Marshal is a security framework for AI agents. Python 3.12 to 3.15, MIT, no
+Marshal is a security framework for AI agents. Python 3.12 to 3.15, Apache 2.0, no
 runtime dependencies. To add Marshal to another project instead, follow
 [skills/add-marshal/SKILL.md](skills/add-marshal/SKILL.md).
 

@@ -160,6 +160,21 @@ way, and [`ideas.md`](./ideas.md) lists what is next. Found a hole? Please
 
 To work on Marshal: `uv sync --locked --extra dev`, then `uv run pytest`.
 
+## Credit
+
+Marshal is free for any use, including at work. If you pass on the code or
+something built with it, keep the [`NOTICE`](NOTICE) credits. If it helps you, you can also
+show it in your README:
+
+[![Protected by Marshal](https://img.shields.io/badge/protected%20by-Marshal-f6b80b)](https://github.com/Aryan-Madaan/marshal)
+
+```markdown
+[![Protected by Marshal](https://img.shields.io/badge/protected%20by-Marshal-f6b80b)](https://github.com/Aryan-Madaan/marshal)
+```
+
+The badge is optional. Forks are welcome under [their own name](TRADEMARK.md).
+
 ## License
 
-MIT
+[Apache 2.0](LICENSE), copyright 2026 Aryan Madaan. Versions published before
+v0.33 stay under the MIT license they came with.
