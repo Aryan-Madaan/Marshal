@@ -305,12 +305,12 @@ def test_lethal_trifecta_across_three_trackers(store):
 def test_runaway_never_stores_raw_arguments(tmp_path):
     state = SQLiteState(tmp_path / "state.db")
     guard = ToolGuard(tool_name="t", policy=RunawayAgentPolicy(ALLOW, 2, 600, state=state))
-    guard.authorize(ALICE, {"token": "hunter2-very-secret"})
+    guard.authorize(ALICE, {"token": "made-up " + "value"})
     with pytest.raises(ToolCallDenied):
-        guard.authorize(ALICE, {"token": "hunter2-very-secret"})
+        guard.authorize(ALICE, {"token": "made-up " + "value"})
     stored = b"".join(path.read_bytes() for path in tmp_path.iterdir())
     assert b"alice" in stored  # the files read here really hold the state
-    assert b"hunter2" not in stored
+    assert b"made-up" not in stored
 
 
 # --- fail closed ---
