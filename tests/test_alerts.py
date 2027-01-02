@@ -225,7 +225,7 @@ def test_cli_ack_and_quarantine_reach_the_audit_trail(tmp_path):
     audit = str(tmp_path / "audit.db")
     cli_main(["alerts", "ack", str(tmp_path / "alerts.db"), "health:tool:x", "--as", "oncall", "--reason", "r",
               "--audit", audit])
-    cli_main(["quarantine", "add", str(tmp_path / "q.db"), "tool", "t", "--as", "oncall", "--reason", "r",
+    cli_main(["quarantine", "add", str(tmp_path / "q.db"), "tool", "t", "--as", "oncall", "--reason", "r", "--create",
               "--audit", audit])
     kinds = [(e.to_dict()["kind"], e.principal_id) for e in SQLiteAuditSink(audit).all_entries()]
     assert kinds == [("alert", "oncall"), ("quarantine", "oncall")]
