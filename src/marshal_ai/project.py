@@ -86,6 +86,7 @@ class Project:
     tool_policy: ToolPolicy
     audit_sink: AuditSink
     risk_tiers: dict[str, str]
+    agent: str = "agent"
     approval_handler: Optional[ApprovalHandler] = None
 
     def run_tool(self, conversation_id: str, function: Callable[..., Any], name: str, arguments: dict[str, Any]) -> Any:
@@ -96,16 +97,19 @@ class Project:
             function, policy=self.tool_policy, tool_name=name, audit_sink=self.audit_sink,
             approval_handler=self.approval_handler, policy_version=self.policies.version,
         )
-        return guard.call(Principal(conversation_id), arguments, risk_tier=self.risk_tiers.get(name, "unlisted"))
+        return guard.call(Principal(f"{self.agent}/{conversation_id}"), arguments, risk_tier=self.risk_tiers.get(name, "unlisted"))
 
 
-def load_project(settings_file: "str | Path" = "marshal.yaml",
+def load_project(settings_file: "str | Path" = "marshal.yaml", agent: str = "agent",
                  approval_handler: Optional[ApprovalHandler] = None) -> Project:
     """The project described by a settings file. File names in it are relative
-    to its own folder. Raises `PolicyConfigError` if anything is missing: an
+    to its own folder. Give each agent its own `agent` name: it is how one is
+    stopped or recognised in the record. Raises `PolicyConfigError` if anything is missing: an
     agent must not start without its rules."""
     from marshal_ai import __version__, setup_guide, starter
 
+    if not agent or "/" in agent:
+        raise ValueError("agent must be a name without '/'")
     path = Path(settings_file)
     folder = path.parent
     settings = setup_guide.load_settings(str(path))
@@ -125,4 +129,4 @@ def load_project(settings_file: "str | Path" = "marshal.yaml",
         policy = QuarantineToolPolicy(policy, Quarantine(folder / settings["quarantine"], audit_sink=sink))
     sink.write(StartEntry(time.time(), "marshal", __version__, code_fingerprint(), policies.version,
                           install_source().get("commit")))
-    return Project(policies, policy, sink, starter.risk_tiers(settings["tools"]), approval_handler)
+    return Project(policies, policy, sink, starter.risk_tiers(settings["tools"]), agent, approval_handler)

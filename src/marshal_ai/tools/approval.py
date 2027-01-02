@@ -90,6 +90,8 @@ class CLIApprovalHandler(ApprovalHandler):
             f"[marshal] approval requested: {request.principal.id} wants to call "
             f"{request.tool_name}({redacted_arguments}) (risk tier: {request.risk_tier})"
         )
+        if request.approval_reason:
+            print(f"[marshal] why you are asked: {request.approval_reason}")
         answer = input("Approve? [y/N] ").strip().lower()
         return answer == "y"
 

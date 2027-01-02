@@ -31,7 +31,8 @@ deployment from being routed to. Three properties:
   policies deny rather than assume nothing is quarantined.
 
 Subjects: `"tool"` (by tool name; MCP tools by bare name), `"agent"` (by
-principal id — the actor, or anyone in its delegation chain), and
+principal id — the actor, or anyone in its delegation chain; stopping
+`"support"` also stops its conversations, `"support/<anything>"`), and
 `"model"` (a logical name or a resolved deployment), and `"all"`, whose only
 name is `"everything"`: every tool and model behind these policies. A call
 waiting for a person's approval is checked again when the answer comes.
@@ -40,6 +41,7 @@ Document search isn't covered: put it behind a tool to stop it here.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 import time
@@ -119,6 +121,24 @@ class Quarantine:
         self._conn = sqlite3.connect(self._path, check_same_thread=False, isolation_level=None, timeout=10)
         enable_wal(self._conn)
         self._conn.executescript(_SCHEMA)
+        self._opened = self._file()
+
+    def _file(self) -> "Optional[tuple[int, int]]":
+        """Which file the path names now."""
+        if str(self._path) == ":memory:":
+            return None
+        found = os.stat(self._path)
+        return found.st_dev, found.st_ino
+
+    def _check_file(self) -> None:
+        """An open database outlives its file. If someone deleted or replaced
+        it, a stop made in the new one would never be seen here."""
+        try:
+            same = self._file() == self._opened
+        except OSError:
+            same = False
+        if not same:
+            raise QuarantineUnavailable("its file was deleted or replaced; restart the agent")
 
     def _act(self, action: str, kind: str, name: str, reason: str, by: str) -> None:
         if kind not in _KINDS:
@@ -127,6 +147,7 @@ class Quarantine:
             raise ValueError(f"the only name for kind 'all' is {EVERYTHING!r}")
         if not name or not by or not reason:
             raise ValueError("name, by and reason are all required — the audit trail records who acted and why")
+        self._check_file()
         now = time.time()
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -163,6 +184,7 @@ class Quarantine:
         can't be read."""
         if not names:
             return None
+        self._check_file()
         try:
             with self._lock:
                 row = self._conn.execute(
@@ -194,7 +216,10 @@ class Quarantine:
 
 
 def _agents(principal: Principal) -> list[str]:
-    return [principal.id, *principal.delegation_chain]
+    """Every id a call answers to: the actor and whoever it acts for, each
+    also by the agent's name when the id is `<agent>/<conversation>`."""
+    ids = [principal.id, *principal.delegation_chain]
+    return [*ids, *(i.split("/", 1)[0] for i in ids if "/" in i)]
 
 
 def _stopped(quarantine: Quarantine, principal: Principal) -> Optional[QuarantineRecord]:

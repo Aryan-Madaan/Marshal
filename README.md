@@ -70,10 +70,10 @@ marshal-ai defend audit.db --quarantine quarantine.db --contain high    # and st
 ## What it looks like in code
 
 ```python
-from marshal_ai import JSONLAuditSink, Principal, ToolGuard, load_policies
+from marshal_ai import Principal, SQLiteAuditSink, SQLiteState, ToolGuard, load_policies
 
-log = JSONLAuditSink("audit.jsonl")
-policies = load_policies("policies.yaml", audit_sink=log)
+log = SQLiteAuditSink("audit.db")
+policies = load_policies("policies.yaml", audit_sink=log, state=SQLiteState("marshal-state.db"))
 send = ToolGuard(send_email, policy=policies.tool_policy, tool_name="send_email", audit_sink=log)
 
 send.call(Principal("chat-1"), {"to": "ann@shop.example", "body": "..."}, risk_tier="tool:send_email")

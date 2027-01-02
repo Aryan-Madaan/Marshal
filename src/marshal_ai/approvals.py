@@ -72,7 +72,8 @@ CREATE TABLE IF NOT EXISTS approvals (
     expires_at REAL NOT NULL,
     decided_at REAL,
     decided_by TEXT,
-    note TEXT
+    note TEXT,
+    reason TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS approvals_digest ON approvals (call_digest, status);
 CREATE INDEX IF NOT EXISTS approvals_status ON approvals (status, created_at);
@@ -94,6 +95,7 @@ class ApprovalRequest:
     decided_at: Optional[float] = None
     decided_by: Optional[str] = None
     note: Optional[str] = None
+    reason: str = ""  # why the policy asks for a person
 
 
 class ApprovalQueue:
@@ -106,6 +108,12 @@ class ApprovalQueue:
         self._conn = sqlite3.connect(self._path, check_same_thread=False, isolation_level=None, timeout=30)
         enable_wal(self._conn)
         self._conn.executescript(_SCHEMA)
+        if "reason" not in {row[1] for row in self._conn.execute("PRAGMA table_info(approvals)")}:
+            try:  # a queue made before v0.31
+                self._conn.execute("ALTER TABLE approvals ADD COLUMN reason TEXT NOT NULL DEFAULT ''")
+            except sqlite3.OperationalError as exc:  # another process just did
+                if "duplicate column" not in str(exc):
+                    raise
         self._key = self._load_key()
 
     def _load_key(self) -> bytes:
@@ -164,12 +172,13 @@ class ApprovalQueue:
                     approval_id = f"apr-{uuid.uuid4().hex[:16]}"
                     self._conn.execute(
                         "INSERT INTO approvals (id, call_digest, tool_name, principal_id, on_behalf_of, risk_tier, "
-                        "redacted_arguments, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+                        "redacted_arguments, status, created_at, expires_at, reason) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
                         (
                             approval_id, call_digest, request.tool_name, request.principal.id,
                             json.dumps(request.principal.delegation_chain), request.risk_tier,
                             json.dumps(redacted_arguments, sort_keys=True, default=repr),
-                            now, now + self._ttl,
+                            now, now + self._ttl, request.approval_reason,
                         ),
                     )
                 else:
@@ -205,6 +214,12 @@ class ApprovalQueue:
         return self.get(approval_id)
 
     def approve(self, approval_id: str, approver: str, note: Optional[str] = None) -> ApprovalRequest:
+        """`approver` can't be the agent that asked or anyone it acts for. The
+        name is taken as given: keep this file where the agent can't write."""
+        asked = self.get(approval_id)
+        ids = [asked.principal_id, *asked.on_behalf_of]
+        if approver in {*ids, *(i.split("/", 1)[0] for i in ids)}:
+            raise ValueError("self-approval: the approver can't be the agent or anyone it acts for")
         return self._decide(approval_id, "approved", approver, note)
 
     def decline(self, approval_id: str, approver: str, note: Optional[str] = None) -> ApprovalRequest:
@@ -255,7 +270,7 @@ class ApprovalQueue:
             self._expire_locked(time.time())
             row = self._conn.execute(
                 "SELECT id, tool_name, principal_id, on_behalf_of, risk_tier, redacted_arguments, status, "
-                "created_at, expires_at, decided_at, decided_by, note FROM approvals WHERE id = ?",
+                "created_at, expires_at, decided_at, decided_by, note, reason FROM approvals WHERE id = ?",
                 (approval_id,),
             ).fetchone()
         if row is None:
@@ -263,7 +278,7 @@ class ApprovalQueue:
         return ApprovalRequest(
             id=row[0], tool_name=row[1], principal_id=row[2], on_behalf_of=json.loads(row[3]),
             risk_tier=row[4], redacted_arguments=json.loads(row[5]), status=row[6], created_at=row[7],
-            expires_at=row[8], decided_at=row[9], decided_by=row[10], note=row[11],
+            expires_at=row[8], decided_at=row[9], decided_by=row[10], note=row[11], reason=row[12],
         )
 
     def pending(self) -> list[ApprovalRequest]:

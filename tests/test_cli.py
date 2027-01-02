@@ -175,11 +175,11 @@ def test_quarantine_health_inventory_and_redteam_commands(tmp_path, capsys):
     from marshal_ai.cli import main
 
     q = str(tmp_path / "q.db")
-    main(["quarantine", "add", q, "tool", "wire_transfer", "--as", "oncall", "--reason", "INC-42"])
+    main(["quarantine", "add", q, "tool", "wire_transfer", "--as", "oncall", "--reason", "INC-42", "--create"])
     main(["quarantine", "list", q])
     assert "wire_transfer" in capsys.readouterr().out
     with pytest.raises(SystemExit):
-        main(["quarantine", "add", q, "tool", "x"])  # no --as / --reason
+        main(["quarantine", "add", q, "tool", "x", "--create"])  # no --as / --reason
     main(["quarantine", "release", q, "tool", "wire_transfer", "--as", "oncall", "--reason", "fixed"])
     capsys.readouterr()
 

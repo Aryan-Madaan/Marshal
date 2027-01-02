@@ -97,6 +97,15 @@ Stated limits, so nobody relies on something that isn't there:
   Archive checkpoints aren't signed, so the same applies to archived records.
   Upgrade every process that writes to a trail before archiving it.
 
+- **Who approves.** Names given to `--as` are taken as typed. An agent that
+  can run commands or write files as the same user can reach the approval,
+  stop, settings and log files. Keep them under another account, or use the
+  HTTP service, for agents that run code.
+- **Handing work on.** A helper agent inherits what its caller has read only
+  when it is given `on_behalf_of`. What the helper read counts for the caller
+  only if the helper's tool declares its capabilities.
+- **Website rules** don't recognise a bare name such as `evil.com` in
+  ordinary text, which a tool could still turn into a web address.
 - **Stopping.** `marshal-ai stop` reaches agents that check the same
   quarantine database, from their next call. It doesn't interrupt a running
   action, and whoever can write that file can undo it.

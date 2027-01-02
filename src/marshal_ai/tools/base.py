@@ -24,6 +24,7 @@ class ToolCallRequest:
     principal: Principal
     risk_tier: str = "low"
     context: dict[str, Any] = field(default_factory=dict)
+    approval_reason: str = ""  # set by the guard for the approver: why the policy is asking
 
 
 @dataclass(frozen=True)

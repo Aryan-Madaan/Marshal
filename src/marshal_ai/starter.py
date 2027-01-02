@@ -527,7 +527,7 @@ def _ask_budget() -> tuple[Optional[float], dict[str, tuple[float, float]]]:
     return budget, {} if completion is None else {model: (prompt, completion)}
 
 
-def _snippet(path: str, tools: dict[str, frozenset[str]], trail: str = "audit.jsonl",
+def _snippet(path: str, tools: dict[str, frozenset[str]], trail: str = "audit.db",
              quarantine: Optional[str] = None) -> list[str]:
     """The code that puts a starter policy in front of the agent's tools. With
     `quarantine`, agents listed in that file are refused."""
@@ -558,7 +558,7 @@ def _snippet(path: str, tools: dict[str, frozenset[str]], trail: str = "audit.js
 
 def _next_steps(path: str, tools: dict[str, frozenset[str]], has_models: bool) -> str:
     example = next(iter(tools))
-    snippet = _snippet(path, tools)
+    snippet = _snippet(path, tools, quarantine="quarantine.db")
     command = ["python", "-m", "marshal_ai.cli", "redteam", shlex.quote(path)]
     command += [f"--{k.replace('_', '-')}={shlex.quote(v)}" for k, v in _targets(tools).items()]
     lines = [

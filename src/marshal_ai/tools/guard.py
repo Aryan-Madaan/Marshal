@@ -6,7 +6,7 @@ import copy
 import inspect
 import logging
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Callable, Optional
 
 from marshal_ai._runctx import current_parent_run_id, current_run_id
@@ -322,6 +322,7 @@ class ToolGuard:
             raise ToolCallDenied(request.tool_name, decision.reason)
 
         if decision.outcome == "require_approval":
+            request = replace(request, approval_reason=decision.reason)
             try:
                 approved = self._approval_handler.request_approval(request, redacted)
             except ApprovalPending as pending:

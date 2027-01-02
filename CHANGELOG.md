@@ -27,6 +27,15 @@ Marshal is in alpha: the API can change between versions.
   Marshal and which rules were running. `marshal-ai stop` and `resume` act
   on every agent at once. **Fixed:** an agent stopped while a call waited
   for approval could still run that call once someone approved it.
+  **Fixed after an independent audit:** a stop is refused when its file
+  doesn't exist (`--create` makes one), and agents refuse everything if the
+  file they check is deleted or replaced. Stopping `support` also stops
+  `support/<conversation>`. An agent can't approve its own queued call.
+  Approvers see why they are asked. A helper agent inherits what its caller
+  has read. Website rules also catch `evil.com?x`, `evil.com:443`,
+  `//evil.com`, bare IP addresses with a path, and a bare host in an
+  argument named like a destination. `init` now suggests the hash-chained
+  log and the stop file.
 - **v0.30** `marshal-ai plan` explains a Terraform plan's risks on AWS,
   Azure, Google, Oracle and Alibaba Cloud. `defend` reads Oracle and Alibaba
   activity logs and the clouds' own alerts, and can report changes made

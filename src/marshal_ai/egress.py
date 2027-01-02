@@ -45,7 +45,13 @@ from marshal_ai.tools import (
 # Possessive quantifiers (Python 3.11+) so a long adversarial string can't
 # make either pattern backtrack: each run of characters is consumed once.
 _SCHEME_URL = re.compile(r"(?i)\b(?:https?|wss?|ftp)://[^\s<>\"'`)\]]++")
-_BARE_URL = re.compile(r"(?i)(?<![@\w.-])(?:[a-z0-9-]++\.)++[a-z]{2,63}+(?::\d{1,5}+)?+/[^\s<>\"'`)\]]*+")
+# Without a scheme: a host (or IPv4 address) followed by a port, path, query or fragment, or after "//".
+_HOST = r"(?:(?:[a-z0-9-]++\.)++[a-z]{2,63}+|\d{1,3}+(?:\.\d{1,3}+){3})"
+_BARE_URL = re.compile(rf"(?i)(?<![@\w.:/-])(?:{_HOST}(?::\d{{1,5}}+(?![\w.])|(?=[/?#]))|(?<!\\)//{_HOST})[^\s<>\"'`)\]]*+")
+# An argument with one of these words in its name whose whole value is a host is a destination.
+_DESTINATION_NAME = re.compile(r"(?i)(?:^|[^a-z])(?:url|uri|host|hostname|domain|endpoint|link|website|site|webhook|server|"
+                               r"address|destination|callback)s?(?:$|[^a-z])")
+_WHOLE_HOST = re.compile(rf"(?i)\s*(?:{_HOST}|\[[0-9a-f:.]+\]|localhost)\.?\s*")
 _TRAILING_PUNCTUATION = ".,;:!?"
 _UNSAFE_CHARS = re.compile(r"[\\\x00-\x20\x7f-\x9f]")
 
@@ -72,7 +78,9 @@ def host_of(url: str) -> str:
     """The normalized host a URL points at, or `UNPARSEABLE`."""
     if _UNSAFE_CHARS.search(url):
         return UNPARSEABLE
-    if "://" not in url:
+    if url.startswith("//"):
+        url = "http:" + url
+    elif "://" not in url:
         url = "http://" + url
     try:
         parts = urlsplit(url)
@@ -221,10 +229,30 @@ def write_egress_finding(
     )
 
 
+def _named_hosts(value: Any, name: str = "", depth: int = 0) -> Iterable[str]:
+    """Values that are only a host, in arguments named like a destination:
+    many tools add the `https://` themselves."""
+    if depth > 32:
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _named_hosts(item, str(key), depth + 1)
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        for item in value:
+            yield from _named_hosts(item, name, depth + 1)
+    elif isinstance(value, str) and _WHOLE_HOST.fullmatch(value):
+        if _DESTINATION_NAME.search(re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)):
+            yield value.strip()
+
+
 class EgressPolicy(ToolPolicyWrapper):
     """Wraps a `ToolPolicy`; a call whose arguments (at any nesting depth,
     keys included) mention a host outside `allowlist` is escalated to
     `on_violation` — `"deny"` (the default) or `"require_approval"`.
+    A bare name such as `evil.com` counts only when it is the whole value of
+    an argument named like a destination (`url`, `host`, `webhook_site`...).
+    In other text it is not recognised, so it can still reach a tool that
+    turns any text into a web address.
     Monotonic: never loosens the base decision. Pass the guard's
     `audit_sink` to record which hosts were refused."""
 
@@ -250,6 +278,10 @@ class EgressPolicy(ToolPolicyWrapper):
         for text in _strings_in(request.arguments):
             for finding in self._allowlist.check(text):
                 counts[finding.host] = counts.get(finding.host, 0) + finding.count
+        for name in _named_hosts(request.arguments):
+            host = host_of(name)
+            if not self._allowlist.is_allowed(host):
+                counts[host] = counts.get(host, 0) + 1
         if not counts:
             return decision
         findings = [EgressFinding(host, n) for host, n in sorted(counts.items())]

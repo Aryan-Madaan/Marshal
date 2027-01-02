@@ -126,7 +126,16 @@ class FlowTracker:
         return self._session_key(principal)
 
     def labels(self, principal: Principal) -> frozenset[str]:
-        return self._state.members(self._key(principal))
+        """What this session has touched, and what every session it acts for
+        has touched: an agent can't shed its labels by handing the work to
+        another one. The other direction isn't automatic, since what a helper
+        read comes back as a tool result: declare that tool's capabilities."""
+        held: frozenset[str] = frozenset()
+        current: Optional[Principal] = principal
+        while current is not None:
+            held |= self._state.members(self._key(current))
+            current = current.on_behalf_of
+        return held
 
     def add(self, principal: Principal, labels: Iterable[str], source: str) -> frozenset[str]:
         """Record `labels` for this principal's session; returns the labels

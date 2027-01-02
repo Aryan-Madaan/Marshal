@@ -152,7 +152,7 @@ def cmd_approvals(args: argparse.Namespace) -> None:
                 left = max(0, int(item.expires_at - time.time()))
                 print(_terminal_safe(
                     f"{item.id}  {item.tool_name}  by {item.principal_id}{chain}  tier={item.risk_tier}  "
-                    f"expires in {left}s  args={item.redacted_arguments}"
+                    f"expires in {left}s  args={item.redacted_arguments}  why: {item.reason or 'not recorded'}"
                 ))
             return
         if not args.id or not getattr(args, "approver", None):
@@ -183,6 +183,10 @@ def _open_sink(path: str):
 def cmd_quarantine(args: argparse.Namespace) -> None:
     from marshal_ai.quarantine import Quarantine
 
+    # A mistyped path must not look like a stop that worked.
+    if not Path(args.path).is_file() and not args.create:
+        _cannot_run(f"NOTHING WAS CHANGED: there is no {args.path}, so no agent is checking it. "
+                    "To make a new one for your agents to use, add --create")
     q = Quarantine(args.path, audit_sink=_open_sink(args.audit) if args.audit else None)
     try:
         if args.action == "list":
@@ -208,6 +212,9 @@ def cmd_quarantine(args: argparse.Namespace) -> None:
         except (KeyError, ValueError) as exc:
             raise SystemExit(_terminal_safe(str(exc)))
         print(_terminal_safe(f"{args.action}: {args.kind} {args.name}"))
+        if args.action == "add":
+            print("It applies to exactly this name, as spelled in the audit trail"
+                  + (", and to its conversations (name/...)." if args.kind == "agent" else "."))
     finally:
         q.close()
 
@@ -826,6 +833,7 @@ def build_parser() -> argparse.ArgumentParser:
     q_parser.add_argument("name", nargs="?")
     q_parser.add_argument("--as", dest="by", help="Who is acting (recorded)")
     q_parser.add_argument("--reason", help="Why (recorded)")
+    q_parser.add_argument("--create", action="store_true", help="Make the database if it doesn't exist yet")
     q_parser.add_argument("--audit", help="Also write the action to this audit trail (.jsonl or .db)")
     q_parser.set_defaults(func=cmd_quarantine)
 
