@@ -97,6 +97,12 @@ Stated limits, so nobody relies on something that isn't there:
   Archive checkpoints aren't signed, so the same applies to archived records.
   Upgrade every process that writes to a trail before archiving it.
 
+- **Privacy rules** trust what your application declares about a call. Never
+  build a declaration from what a model or document says. Projects connected
+  through `marshal.yaml` or `serve` have no consent system, so calls that
+  need one are refused.
+- **Installed software check.** It covers the systems it names, on the
+  machine it runs on, with the list you last downloaded.
 - **Flooding the decision service.** Idle connections can't hold it, but a
   flood of new ones from the same machine or proxy can still cut clients
   off. Agents must treat that as a refusal. Put a rate-limiting proxy in

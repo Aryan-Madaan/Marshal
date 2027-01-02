@@ -102,6 +102,8 @@ would have done and changes nothing.
 | A hijacked agent keeps trying | Detects the pattern and, if you turn it on, stops the agent | [Detect](docs/detect-and-contain.md) |
 | Someone breaks into a cloud account or server | Reads the logs and alerts you export from AWS, Azure, Google, Oracle and Alibaba Cloud, GitHub and Linux, and tells you what to do first | [Detect](docs/detect-and-contain.md) |
 | A Terraform change opens a hole in your cloud | Explains the risky parts of the plan before you apply it | [Terraform](docs/terraform.md) |
+| Your privacy policy exists only on paper | Checks purpose, consent, children's data and country when an agent acts, with starting points for EU GDPR and India's DPDP Act. Not legal advice | [Privacy laws](docs/privacy-laws.md) |
+| Software with known holes, or a retired Python or Node | Checks a computer, lock files or a container's parts list | [Installed software](docs/machine.md) |
 | An agent has to be stopped right now | `marshal-ai stop`, recorded with who and why | [Operations](docs/operations.md#stop-everything) |
 | Someone edits the log afterwards | Hash-chained trail, with anchors you keep elsewhere | [Audit](docs/audit-and-compliance.md) |
 | A rule change reopens a hole | Replays known attacks and last week's traffic against the new rules | [Policy files](docs/policy-files.md) |

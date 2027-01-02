@@ -184,7 +184,7 @@ from marshal_ai.reports import (
 # used for `marshal_ai.otel` and `marshal_ai.integrations`: optional-
 # backend code stays out of the core namespace, reached one import away.
 
-__version__ = "0.31.0"
+__version__ = "0.32.0"
 
 __all__ = [
     "AuditableEvent",

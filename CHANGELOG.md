@@ -21,6 +21,12 @@ Marshal is in alpha: the API can change between versions.
 
 ## Releases
 
+- **v0.32** `marshal-ai machine` checks installed software, lock files and
+  container parts lists for known holes and retired versions. Data-protection
+  rules for EU GDPR and India's DPDP Act. `serve` checks tool results
+  (`/v1/tools/result`). Corrected: `hosted_in_eea` and `hosted_in_india`
+  replace misleading transfer labels in the examples, and the AI Act's
+  high-risk dates are now 2 December 2027 and 2 August 2028.
 - **v0.31** `marshal-ai` with no arguments starts a guided setup and writes
   `marshal.yaml`, so `scan`, `defend` and `redteam` need no options.
   `load_project()` connects an agent in two lines and records which copy of
