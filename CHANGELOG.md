@@ -27,6 +27,14 @@ Marshal is in alpha: the API can change between versions.
   (`/v1/tools/result`). Corrected: `hosted_in_eea` and `hosted_in_india`
   replace misleading transfer labels in the examples, and the AI Act's
   high-risk dates are now 2 December 2027 and 2 August 2028.
+  **Fixed after an independent audit:** `enable()` now covers every public
+  method of the OpenAI, Anthropic and Google SDKs, not only chat.
+  **What changes for you:** batches, file uploads, fine-tuning and realtime
+  sessions raise `ModelCallDenied` unless you name them in
+  `allow_ungoverned=`; your allowlist must name embedding, image, audio and
+  moderation models; calls that name no model are refused; and
+  `govern_tools` covers MCP servers and handoffs, and raises when it meets
+  something it can't govern.
 - **v0.31** `marshal-ai` with no arguments starts a guided setup and writes
   `marshal.yaml`, so `scan`, `defend` and `redteam` need no options.
   `load_project()` connects an agent in two lines and records which copy of

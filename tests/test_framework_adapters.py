@@ -463,3 +463,107 @@ def test_policies_see_which_mcp_server_a_governed_call_came_from(claimed):
     governor.inspect_result("delete", {}, "ok", mcp_server="crm")
     governor.check("delete", {})
     assert seen == ["crm", "crm", None]
+
+
+# --- what govern_tools reaches ----------------------------------------------
+
+
+def test_openai_agents_govern_tools_reaches_mcp_servers_handoffs_and_agent_tools():
+    from agents import Agent, RunContextWrapper, function_tool, handoff
+    from agents.mcp import MCPServer
+    from marshal_ai.integrations.openai_agents import govern_tools, marshal_tool_guardrail
+    from mcp.types import CallToolResult, Tool
+
+    class Server(MCPServer):
+        name = "db"
+
+        async def connect(self): ...
+        async def cleanup(self): ...
+        async def list_prompts(self): ...
+        async def get_prompt(self, name, arguments=None): ...
+
+        async def list_tools(self, run_context=None, agent=None):
+            return [Tool(name="drop_table", inputSchema={"type": "object", "properties": {}})]
+
+        async def call_tool(self, tool_name, arguments, meta=None):
+            return CallToolResult(content=[])
+
+    @function_tool
+    def delete_account(user_id: str) -> str:
+        """Delete a user account."""
+        return "deleted"
+
+    @function_tool
+    def refund(order_id: str) -> str:
+        """Refund an order."""
+        return "refunded"
+
+    guardrail = marshal_tool_guardrail(_governor())
+    billing = Agent(name="billing", tools=[refund])
+    helper = Agent(name="helper", tools=[delete_account])
+    main = Agent(name="main", mcp_servers=[Server()], handoffs=[handoff(billing)],
+                 tools=[helper.as_tool("ask_helper", "Ask the helper.")])
+    billing.handoffs.append(main)  # a cycle
+
+    govern_tools(main, guardrail)
+
+    assert guardrail in refund.tool_input_guardrails
+    assert guardrail in delete_account.tool_input_guardrails
+    mcp_tool = asyncio.run(main.get_all_tools(RunContextWrapper(None)))[0]
+    assert mcp_tool.name == "drop_table" and guardrail in mcp_tool.tool_input_guardrails
+    assert govern_tools(main, guardrail) == 0
+
+
+def test_openai_agents_govern_tools_refuses_local_tools_it_cannot_guard():
+    from agents import Agent, Handoff, LocalShellTool, WebSearchTool, function_tool
+    from marshal_ai.integrations.openai_agents import govern_tools, marshal_tool_guardrail
+
+    @function_tool
+    def lookup() -> str:
+        """Look up."""
+        return ""
+
+    async def invoke(ctx, arguments):
+        return Agent(name="hidden")
+
+    guardrail = marshal_tool_guardrail(_governor())
+    by_hand = Handoff(tool_name="go", tool_description="", input_json_schema={}, on_invoke_handoff=invoke,
+                      agent_name="hidden")
+    agent = Agent(name="a", tools=[lookup, WebSearchTool(), LocalShellTool(executor=lambda r: "")],
+                  handoffs=[by_hand])
+
+    with pytest.raises(ValueError, match="go, local_shell"):
+        govern_tools(agent, guardrail)
+    assert not lookup.tool_input_guardrails  # nothing changed
+    assert govern_tools(agent, guardrail, allow_ungoverned={"go", "local_shell"}) == 1
+
+
+# --- LiteLLM proxy: requests the allowlist can't be applied to --------------
+
+
+def test_litellm_guardrail_refuses_what_it_cannot_hold_to_the_allowlist():
+    from marshal_ai import AllowlistModelPolicy, ModelCallDenied, ModelGuard, SensitiveDataScanner
+    from marshal_ai.integrations.litellm import MarshalGuardrail
+
+    sink = InMemoryAuditSink()
+    model_guard = ModelGuard(policy=AllowlistModelPolicy({}), audit_sink=sink)
+    guardrail = MarshalGuardrail(model_guard=model_guard)
+
+    def hook(data, call_type, g=guardrail):
+        return asyncio.run(g.async_pre_call_hook({}, None, data, call_type))
+
+    for data, call_type in (({}, "acreate_batch"), ({"model": "x"}, "acreate_file"), ({}, "pass_through_endpoint"),
+                            ({"input": "hello"}, "moderation")):
+        with pytest.raises(ModelCallDenied):
+            hook(data, call_type)
+    for call_type in ("aretrieve_batch", "alist_batches", "afile_delete", "acancel_responses", "avideo_status"):
+        assert hook({}, call_type) == {}
+
+    opted = MarshalGuardrail(model_guard=model_guard, allow_ungoverned={"acreate_batch"})
+    assert hook({}, "acreate_batch", opted) == {}
+    assert any(e.logical_name == "litellm.acreate_batch" and e.outcome == "allow" for e in sink.query())
+
+    scanning = MarshalGuardrail(model_guard=model_guard, scanner=SensitiveDataScanner())
+    for key, value in (("prompt", "AKIAIOSFODNN7EXAMPLE"), ("input", ["AKIAIOSFODNN7EXAMPLE"])):
+        with pytest.raises(ModelCallDenied, match="sensitive data"):
+            hook({"model": "x", key: value}, "text_completion", scanning)

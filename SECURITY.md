@@ -28,7 +28,7 @@ definitions. These are the guarantees it is built and tested to keep.
 | MCP rug pulls and tool shadowing | `MCPToolPins` hashes each tool's model-visible definition; changed or shadowing tools are hidden and refused | `tests/test_mcp.py` |
 | Data exfiltration through an agent (the "lethal trifecta") | `LethalTrifectaPolicy` tracks flow labels across retrieval and tool calls; `EgressPolicy` allowlists destinations | `tests/test_flow.py`, `tests/test_egress.py` |
 | Confused deputy (agent acting for a user) | `DelegatedPolicy` requires every hop of the delegation chain to be allowed | `tests/test_delegation.py` |
-| Calls that bypass SDK patching | The chat and text-generation calls of the OpenAI, Anthropic and Google SDKs are patched (create, parse, stream, Responses API, beta). **Not covered by `enable()` yet: embeddings, images, audio, batches and legacy completions** | `tests/test_integrations_coverage.py` |
+| Calls that bypass SDK patching | Every public method of the OpenAI, Anthropic and Google GenAI SDKs is governed, refused or listed as read-only, and a method a new SDK version adds is refused until it is judged. **Not covered:** your own HTTP calls, and LiteLLM's Anthropic and Gemini routes | `tests/test_integrations_surface.py`, `tests/test_integrations_coverage.py` |
 | Audit-log tampering | `SQLiteAuditSink` hash chain; `anchor()` plus `verify(anchor=...)` also detects truncation and rollback | `tests/test_sinks.py` |
 | Secrets leaking into the audit trail | Entries store detector names, host names and counts, never matched text, URLs or exception messages | throughout |
 | Terminal escape injection via the CLI | Control, bidi and tag characters are escaped before printing | `tests/test_cli.py` |

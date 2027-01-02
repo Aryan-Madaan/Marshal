@@ -28,12 +28,17 @@ Anthropic case, or `python examples/adk_gemini_example.py` specifically
 for Google ADK's default model path (both denial-path-only, so they run
 with no API key).
 
-Patches the chat and text-generation calls of the OpenAI, Anthropic and Google
-GenAI SDKs, sync and async: `create`, `parse` and `stream` for chat
-completions, the OpenAI Responses API, and Anthropic `messages` and
-`beta.messages`, plus Gemini's `generate_content` and
-`generate_content_stream`. That's 28 methods; `patched_methods()` lists
-them so you can assert coverage at startup. Two more options:
+Covers every public method of the OpenAI, Anthropic and Google GenAI SDKs,
+sync and async. Calls that name a model (chat, Responses, completions,
+embeddings, images, audio, moderations, video, messages, content generation,
+caches, token counting) are checked against your allowlist. Reading,
+cancelling and deleting your own resources is left alone. Everything else,
+including batches, files, uploads, fine-tuning and realtime sessions, raises
+`ModelCallDenied` unless you name it in
+`allow_ungoverned={"openai.files.create"}`, and each use is audited.
+`patched_methods()` lists what is governed so you can assert coverage at
+startup. Not covered: your own HTTP calls, and methods your code saved in a
+variable before `enable()` ran. Two more options:
 `hosted_tools={"web_search"}` refuses any request that enables another
 provider-executed tool, since no client-side wrapper can see those run,
 and `egress_allowlist=` audits links in model output (see
@@ -44,10 +49,9 @@ framework built on any of the three without per-framework adapters. For
 ADK specifically: `LlmAgent` calls Gemini through `google-genai`'s
 `Models.generate_content` by default (not LiteLLM, not the openai/
 anthropic clients — checked against ADK's own source, not assumed), and
-`LiteLlm(model="openai/...")`/`LiteLlm(model="anthropic/...")` genuinely
-does call through to the real `openai`/`anthropic` client classes
-underneath (also checked, not assumed) — so `enable()` covers both of
-ADK's model paths with the same one call. `disable_all()` restores the
+`LiteLlm(model="openai/...")` goes through the `openai` client, so it is
+covered; `LiteLlm(model="anthropic/...")` uses LiteLLM's own HTTP client and
+is not covered. `disable_all()` restores the
 originals. The known cost, stated plainly: this breaks silently on a
 breaking SDK change to those exact classes/methods (it'll raise clearly
 at `enable()` time, not patch nothing silently — but it will need
@@ -104,6 +108,9 @@ agent = ChatAgent(chat_client=client, tools=tools, middleware=[MarshalFunctionMi
 from marshal_ai.integrations.a2a import MarshalA2AInterceptor
 a2a_client.add_interceptor(MarshalA2AInterceptor(governor))   # governed as "a2a:<agent name>"
 ```
+
+`govern_tools` also covers MCP servers, handoffs and `as_tool()` agents. Call
+it after your agents are fully built.
 
 A refused call never runs. Where the framework allows it, the model gets
 the reason back as the tool's result, so the agent can recover instead of

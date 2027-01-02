@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -73,6 +74,10 @@ class DeferToHostApprovalHandler(ApprovalHandler):
         raise ApprovalDeferredToHost(request.tool_name)
 
 
+# One terminal per process: parallel calls must not share it, or a "y" typed for one prompt answers another.
+_TERMINAL = threading.Lock()
+
+
 class CLIApprovalHandler(ApprovalHandler):
     """Blocks the calling thread and prompts on stdin/stdout. No queue, no
     async — this is the "actually runnable today" v0.1 approval path for a
@@ -86,13 +91,14 @@ class CLIApprovalHandler(ApprovalHandler):
     def request_approval(
         self, request: ToolCallRequest, redacted_arguments: dict[str, Any]
     ) -> bool:
-        print(
-            f"[marshal] approval requested: {request.principal.id} wants to call "
-            f"{request.tool_name}({redacted_arguments}) (risk tier: {request.risk_tier})"
-        )
-        if request.approval_reason:
-            print(f"[marshal] why you are asked: {request.approval_reason}")
-        answer = input("Approve? [y/N] ").strip().lower()
+        with _TERMINAL:
+            print(
+                f"[marshal] approval requested: {request.principal.id} wants to call "
+                f"{request.tool_name}({redacted_arguments}) (risk tier: {request.risk_tier})"
+            )
+            if request.approval_reason:
+                print(f"[marshal] why you are asked: {request.approval_reason}")
+            answer = input("Approve? [y/N] ").strip().lower()
         return answer == "y"
 
 

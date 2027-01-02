@@ -226,7 +226,9 @@ def test_patched_methods_lists_every_entry_point_and_enable_is_idempotent():
         "google.genai.models.AsyncModels.generate_content_stream",
     ):
         assert expected in methods
-    assert len(methods) == 28  # openai 12, anthropic 12 (incl. beta), google 4
+    # 42 governed endpoints, sync and async, plus Anthropic's Bedrock and Vertex copies of beta.messages.
+    assert len(methods) == 100
+    assert not any(name.endswith("Batches.create") for name in methods)  # refused, not governed
 
     seen, sink = [], guard.audit_log
     _openai_client(seen).responses.create(model="chat", input="hi")

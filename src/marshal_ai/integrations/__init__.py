@@ -10,8 +10,8 @@ calls Gemini through `google-genai` directly, not through LiteLLM or the
 `openai`/`anthropic` clients — verified against ADK's own source and
 docs, not assumed — so the Google GenAI patch below is what actually
 governs a native Gemini-backed ADK agent. (ADK configured with `LiteLlm`
-to reach OpenAI/Anthropic models goes through those SDKs' real client
-classes too — also verified — so that path was already covered.)
+reaches OpenAI through that SDK's client, which is covered, but reaches
+Anthropic and Gemini with LiteLLM's own HTTP client, which is not.)
 
     import marshal_ai.integrations as marshal_integrations
     from marshal_ai import AllowlistModelPolicy, ModelCandidate, ModelGuard, Principal
@@ -27,20 +27,33 @@ classes too — also verified — so that path was already covered.)
     openai.OpenAI().chat.completions.create(model="gpt-4o", messages=[...])
     # actually calls "gpt-4o-mini" — resolved and audited by `guard`
 
-What this patches: every model-call entry point each SDK exposes — not
-just `create()`, since `parse()`/`stream()` don't route through it
-(verified against the installed SDKs: openai 3.x, anthropic 2.x,
-google-genai 3.x):
+What this patches: every public method of every API resource in the three
+SDKs (openai, anthropic including its Bedrock and Vertex clients,
+google-genai; sync and async), found by walking the installed SDK. Each is
+one of three things:
 
-- openai: `chat.completions.create/parse/stream` and the Responses API,
-  `responses.create/parse/stream` (sync + async) — the Responses API is
-  what OpenAI now recommends for new code, so a chat-completions-only
-  patch would leave most new code ungoverned.
-- anthropic: `messages.create/parse/stream` and `beta.messages.*`.
-- google-genai: `models.generate_content` and `generate_content_stream`.
+- governed: it names a model and Marshal can act on the request — chat,
+  Responses, completions, embeddings, images, audio, moderations, video
+  creation, token counting, messages, content generation and caches. A call
+  that names no model is refused.
+- the clients' low-level `post`, which LiteLLM calls directly: governed for
+  chat, Responses, embeddings, completions and messages, otherwise refused
+  (`openai.client.post` in `allow_ungoverned`).
+- harmless (`_surface.HARMLESS`): it reads, cancels or deletes what is
+  already yours. Left alone.
+- refused: everything else — batches, files, uploads, fine-tuning,
+  assistants, realtime and live sessions, agents, administration, and any
+  method a newer SDK adds. It raises `ModelCallDenied` and is audited. To let
+  named endpoints through unchecked, pass
+  `allow_ungoverned={"openai.files.create"}`; each use is audited.
 
-`patched_methods()` lists exactly what's patched, so a deployment can
-assert coverage at startup instead of assuming it.
+`patched_methods()` lists what's governed, so a deployment can assert
+coverage at startup instead of assuming it. Not covered: your own HTTP
+calls, and libraries that don't use these SDKs' clients (LiteLLM as a
+library reaches Anthropic and Gemini with its own HTTP client).
+
+`extra_body` may not carry `model`, the prompt or tools: the SDKs let it
+override what was checked.
 
 Streams (`create(stream=True)`, the `stream()` managers and
 `generate_content_stream`) are governed like any other call, reported once
@@ -160,6 +173,7 @@ from marshal_ai.integrations._streams import (
     relay,
     watch_response,
 )
+from marshal_ai.integrations._surface import HARMLESS, walk
 from marshal_ai.models import ModelCallDenied, ModelCallEntry, ModelGuard
 from marshal_ai.policy import Principal
 from marshal_ai.sensitive import DEFAULT_BLOCK_DETECTORS, SensitiveDataScanner, write_finding
@@ -305,6 +319,37 @@ def _extract_google_completion_text(response) -> str:
     # "the concatenation of all text parts in the response" — verified
     # directly, not reimplemented by guessing at `.candidates` ourselves.
     text = getattr(response, "text", None)
+    return text if isinstance(text, str) else ""
+
+
+# Keys of a request's dicts and objects that hold text the model will read.
+_TEXT_KEYS = ("text", "content", "contents", "parts", "prompt", "output", "instructions", "system_instruction")
+
+
+def _strings(value: Any, depth: int = 0) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if depth >= 6 or value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return [s for item in value for s in _strings(item, depth + 1)]
+    return [s for key in _TEXT_KEYS for s in _strings(_field(value, key), depth + 1)]
+
+
+def _extract_openai_other_prompt_text(kwargs: dict) -> str:
+    return "\n".join(s for key in ("instructions", "input", "prompt", "questions") for s in _strings(kwargs.get(key)))
+
+
+def _extract_google_other_prompt_text(kwargs: dict) -> str:
+    return "\n".join(s for key in ("contents", "prompt", "source", "config") for s in _strings(kwargs.get(key)))
+
+
+def _extract_openai_other_completion_text(response) -> str:
+    choices = getattr(response, "choices", None)
+    if choices:  # legacy completions
+        return "\n".join(t for c in choices if isinstance(t := getattr(c, "text", None), str))
+    # Only a parsed model: a binary (audio) response has a `.text` that decodes the bytes.
+    text = getattr(response, "text", None) if hasattr(response, "model_dump") else None
     return text if isinstance(text, str) else ""
 
 
@@ -461,6 +506,22 @@ def _report_anthropic_usage(guard: ModelGuard, principal: Principal, response) -
         )
 
 
+def _usage_counts(usage: Any) -> Optional[tuple[int, int]]:
+    """(prompt, completion) tokens under either of the names openai uses."""
+    counts = [
+        next((v for name in names if isinstance(v := getattr(usage, name, None), int)), None)
+        for names in (("prompt_tokens", "input_tokens"), ("completion_tokens", "output_tokens"))
+    ]
+    return None if counts == [None, None] else (counts[0] or 0, counts[1] or 0)
+
+
+def _report_token_usage(guard: ModelGuard, principal: Principal, response) -> None:
+    counts = _usage_counts(getattr(response, "usage", None))
+    model = getattr(response, "model", None)
+    if counts is not None and model is not None:
+        guard.record_usage(principal, model, prompt_tokens=counts[0], completion_tokens=counts[1])
+
+
 def _report_google_usage(guard: ModelGuard, principal: Principal, response) -> None:
     # `GenerateContentResponseUsageMetadata` field names verified directly
     # against the installed SDK, not guessed — no `.usage`/`.model` at the
@@ -568,33 +629,48 @@ _PROVIDER_ADAPTERS: dict[str, tuple[ExtractPromptText, ExtractText, ReportUsage,
         _extract_google_prompt_text, _extract_google_completion_text, _report_google_usage,
         _google_hosted_tools,
     ),
+    # Completions, embeddings, images, audio and the rest of openai's model calls.
+    "openai_other": (
+        _extract_openai_other_prompt_text, _extract_openai_other_completion_text, _report_token_usage,
+        _openai_hosted_tools,
+    ),
+    "google_other": (
+        _extract_google_other_prompt_text, _extract_google_completion_text, _report_google_usage,
+        _google_hosted_tools,
+    ),
 }
+# Counting tokens costs nothing, so no usage is recorded (the model is still checked).
+for _provider, _base in (("openai", "openai_other"), ("anthropic", "anthropic"), ("google", "google_other")):
+    _PROVIDER_ADAPTERS[f"{_provider}_count"] = _PROVIDER_ADAPTERS[_base]
 
-# (module, class, method, adapter, mode) for every entry point patched.
-# "full" = the method returns the response (or, with `stream=True`, the
-# stream); "stream" = it returns a stream manager or lazy generator, whose
-# real request happens later, inside the returned object.
-_PATCH_TABLE: dict[str, list[tuple[str, str, str, str, str]]] = {
-    "openai": [
-        (mod, cls, method, adapter, mode)
-        for mod, adapter, classes in (
-            ("openai.resources.chat.completions.completions", "openai", ("Completions", "AsyncCompletions")),
-            ("openai.resources.responses.responses", "openai_responses", ("Responses", "AsyncResponses")),
+# endpoint -> (adapter, mode) for every method that is governed. "full" = the
+# method returns the response (or, with `stream=True`, the stream); "stream" =
+# it returns a stream manager or lazy generator, whose real request happens
+# later, inside the returned object.
+_GOVERNED: dict[str, tuple[str, str]] = {
+    **{
+        f"{api}.{method}": (adapter, mode)
+        for api, adapter in (
+            ("openai.chat.completions", "openai"), ("openai.responses", "openai_responses"),
+            ("anthropic.messages", "anthropic"), ("anthropic.beta.messages", "anthropic"),
         )
-        for cls in classes
         for method, mode in (("create", "full"), ("parse", "full"), ("stream", "stream"))
-    ],
-    "anthropic": [
-        (mod, cls, method, "anthropic", mode)
-        for mod in ("anthropic.resources.messages.messages", "anthropic.resources.beta.messages.messages")
-        for cls in ("Messages", "AsyncMessages")
-        for method, mode in (("create", "full"), ("parse", "full"), ("stream", "stream"))
-    ],
-    "google": [
-        ("google.genai.models", cls, method, "google", mode)
-        for cls in ("Models", "AsyncModels")
-        for method, mode in (("generate_content", "full"), ("generate_content_stream", "stream"))
-    ],
+    },
+    **{f"openai.{name}": ("openai_responses", "full") for name in (
+        "beta.responses.create", "responses.compact", "beta.responses.compact")},
+    **{f"openai.{name}": ("openai_other", "full") for name in (
+        "completions.create", "embeddings.create", "images.generate", "images.edit", "images.create_variation",
+        "audio.speech.create", "audio.transcriptions.create", "audio.translations.create", "moderations.create",
+        "videos.create", "decisions.create")},
+    **{f"{api}.count_tokens": ("anthropic_count", "full") for api in ("anthropic.messages", "anthropic.beta.messages")},
+    **{f"openai.{name}.count": ("openai_count", "full") for name in (
+        "responses.input_tokens", "beta.responses.input_tokens")},
+    "google.models.generate_content": ("google", "full"),
+    "google.models.generate_content_stream": ("google", "stream"),
+    **{f"google.{name}": ("google_other", "full") for name in (
+        "models.embed_content", "models.generate_images", "models.edit_image", "models.upscale_image",
+        "models.recontext_image", "models.segment_image", "models.generate_videos", "caches.create")},
+    **{f"google.models.{name}": ("google_count", "full") for name in ("count_tokens", "compute_tokens")},
 }
 
 
@@ -665,6 +741,139 @@ def _check_hosted_tools(
             )
 
 
+def _refuse(guard: ModelGuard, principal: Principal, endpoint: str, reason: str) -> None:
+    """Refuse something Marshal can't check (in shadow mode: record it and let it through)."""
+    shadow = guard._mode == "shadow"
+    _audit_endpoint(guard, principal, endpoint, "deny", reason, shadow)
+    if not shadow:
+        raise ModelCallDenied(endpoint, reason)
+
+
+def _audit_endpoint(
+    guard: ModelGuard, principal: Principal, endpoint: str, outcome: str, reason: str, shadow: bool = False
+) -> None:
+    guard.audit_log.write(
+        ModelCallEntry(
+            timestamp=time.time(), principal_id=principal.id, logical_name=endpoint, resolved_model=None,
+            outcome=outcome, reason=reason, shadow=shadow, on_behalf_of=principal.delegation_chain,
+        )
+    )
+
+
+def _let_through_or_refuse(
+    guard: ModelGuard, principal: Principal, endpoint: str, allowed: frozenset[str], why: str
+) -> None:
+    if endpoint in allowed:
+        _audit_endpoint(guard, principal, endpoint, "allow", "not governed: let through by allow_ungoverned")
+    else:
+        _refuse(guard, principal, endpoint,
+                f"{why}; to let it through unchecked, pass allow_ungoverned={{'{endpoint}'}} to enable()")
+
+
+# Request fields that `extra_body` would silently override after they were checked.
+_CHECKED_FIELDS = frozenset({
+    "model", "messages", "input", "prompt", "instructions", "system", "contents", "tools", "mcp_servers",
+})
+
+
+def _overrides(kwargs: dict) -> set[str]:
+    options = _field(kwargs.get("config"), "http_options") if kwargs.get("config") is not None else None
+    found: set[str] = set()
+    for extra in (kwargs.get("extra_body"), _field(options, "extra_body") if options is not None else None):
+        if isinstance(extra, dict):
+            found |= _CHECKED_FIELDS & extra.keys()
+    return found
+
+
+def _make_refusal(guard: ModelGuard, principal_source: PrincipalSource, original, endpoint: str,
+                  allowed: frozenset[str]):
+    def check() -> None:
+        if not _IN_GOVERNED_CALL.get():  # the SDK's own inner call was already judged
+            _let_through_or_refuse(guard, _resolve_principal(principal_source), endpoint, allowed,
+                                   "Marshal cannot govern this endpoint")
+
+    if inspect.iscoroutinefunction(inspect.unwrap(original)):
+        async def async_refusal(self, *args, **kwargs):
+            check()
+            return await original(self, *args, **kwargs)
+
+        return async_refusal
+
+    def refusal(self, *args, **kwargs):
+        check()
+        return original(self, *args, **kwargs)
+
+    return refusal
+
+
+# The clients' own `post` goes around every method above, and LiteLLM's OpenAI routes use it.
+# Paths that can be governed there: the model and the prompt are in the body.
+_DIRECT_PATHS = {
+    "openai": {
+        "/chat/completions": "openai.chat.completions.create", "/responses": "openai.responses.create",
+        "/embeddings": "openai.embeddings.create", "/completions": "openai.completions.create",
+    },
+    "anthropic": {"/v1/messages": "anthropic.messages.create"},
+}
+
+
+def _make_direct(
+    guard: ModelGuard,
+    principal_source: PrincipalSource,
+    original,
+    provider: str,
+    allowed: frozenset[str],
+    govern: Callable[[Callable, str], Callable],
+):
+    """Wraps a client's `post`/`put`/`patch`. The SDK's own calls pass; anyone
+    else's is governed (the paths above) or refused."""
+    name = f"{provider}.client.{original.__name__}"
+
+    def from_sdk(module: str) -> bool:
+        return _IN_GOVERNED_CALL.get() or module == provider or module.startswith(f"{provider}.")
+
+    def governed(send: Callable, path: Any, kwargs: dict) -> Optional[tuple[Callable, dict]]:
+        """(the governed form of `send`, the body it takes), or None to send as is."""
+        endpoint = _DIRECT_PATHS[provider].get(path) if original.__name__ == "post" else None
+        body, options = kwargs.get("body"), kwargs.get("options") or {}
+        if endpoint is None or not isinstance(body, dict) or options.get("extra_json"):
+            _let_through_or_refuse(guard, _resolve_principal(principal_source), name, allowed,
+                                   f"Marshal cannot govern a direct request to {str(path)[:80]}")
+            return None
+        return govern(send, endpoint), {**body, "extra_headers": options.get("headers")}
+
+    if inspect.iscoroutinefunction(original):
+        async def async_direct(self, path, **kwargs):
+            if from_sdk(sys._getframe(1).f_globals.get("__name__", "")):
+                return await original(self, path, **kwargs)
+
+            async def send(client, **body):
+                body.pop("extra_headers", None)
+                return await original(client, path, **{**kwargs, "body": body})
+
+            found = governed(send, path, kwargs)
+            if found is None:
+                return await original(self, path, **kwargs)
+            return await found[0](self, **found[1])
+
+        return async_direct
+
+    def direct(self, path, **kwargs):
+        if from_sdk(sys._getframe(1).f_globals.get("__name__", "")):
+            return original(self, path, **kwargs)
+
+        def send(client, **body):
+            body.pop("extra_headers", None)
+            return original(client, path, **{**kwargs, "body": body})
+
+        found = governed(send, path, kwargs)
+        if found is None:
+            return original(self, path, **kwargs)
+        return found[0](self, **found[1])
+
+    return direct
+
+
 def _make_wrapper(
     guard: ModelGuard,
     principal_source: PrincipalSource,
@@ -675,20 +884,29 @@ def _make_wrapper(
     mode: str,
     hosted_tools: Optional[frozenset[str]],
     egress: Optional[EgressAllowlist],
+    endpoint: str,
+    allowed: frozenset[str],
 ):
     extract_prompt_text, extract_completion_text, report_usage, extract_hosted = _PROVIDER_ADAPTERS[adapter]
-    provider = "openai" if adapter.startswith("openai") else adapter
+    provider = adapter.split("_")[0]
 
     def _before(kwargs: dict) -> Principal:
         flush_dropped()  # so budgets see what abandoned streams spent
         principal = _resolve_principal(principal_source)
         requested = kwargs.get("model")
+        requested = requested if isinstance(requested, str) else None  # openai's `omit` is not a model
+        if found := _overrides(kwargs):
+            _refuse(guard, principal, endpoint,
+                    f"extra_body would override what Marshal checked: {', '.join(sorted(found))}")
         _scan_prompt_or_raise(
             scanner, block_detectors, guard, principal, requested, kwargs, extract_prompt_text
         )
         _check_hosted_tools(guard, principal, requested, kwargs, extract_hosted, hosted_tools, egress)
         if requested is not None:
             kwargs["model"] = guard.resolve(principal, requested, _request_context(kwargs, extract_prompt_text))
+        # `responses.stream(response_id=...)` re-reads an existing response: no new model call.
+        elif not (mode == "stream" and isinstance(kwargs.get("response_id"), str)):
+            _let_through_or_refuse(guard, principal, endpoint, allowed, "the call names no model to check")
         return principal
 
     def _check_completion(principal: Principal, model: Optional[str], text: str) -> None:
@@ -701,12 +919,18 @@ def _make_wrapper(
         text = extract_completion_text(response)
         usage = getattr(response, "usage_metadata" if provider == "google" else "usage", None)
         served = getattr(response, "model_version" if provider == "google" else "model", None)
-        if usage is not None and served is not None:
+        model = served or kwargs.get("model")
+        if adapter.endswith("_count"):
+            pass
+        elif usage is not None and served is not None:
             report_usage(guard, principal, response)
-        elif model := served or kwargs.get("model"):
-            # Some compatible servers send no usage: estimate, or budgets would never see the call.
-            prompt_tokens = _request_context(kwargs, extract_prompt_text)["estimated_prompt_tokens"]
-            guard.record_usage(principal, model, prompt_tokens, (len(text or "") + 3) // 4, estimated=True)
+        elif isinstance(model, str):
+            if counts := _usage_counts(usage):  # images and the like report usage without naming the model
+                guard.record_usage(principal, model, *counts)
+            else:
+                # Some servers and endpoints send no usage: estimate, or budgets would never see the call.
+                prompt_tokens = _request_context(kwargs, extract_prompt_text)["estimated_prompt_tokens"]
+                guard.record_usage(principal, model, prompt_tokens, (len(text or "") + 3) // 4, estimated=True)
         _check_completion(principal, kwargs.get("model"), text)
 
     def _record(principal: Principal, resolved_model, start: float, exc: Optional[BaseException]) -> None:
@@ -725,7 +949,7 @@ def _make_wrapper(
         """For a response not in hand when the method returns. Call before the
         request is made: `ask_usage` may add `stream_options`."""
         hide_usage_chunk = False
-        if ask_usage and adapter == "openai":
+        if ask_usage and (adapter == "openai" or endpoint == "openai.completions.create"):
             options = kwargs.get("stream_options") or {}
             if "include_usage" not in options:
                 kwargs["stream_options"] = {**options, "include_usage": True}
@@ -923,28 +1147,49 @@ def _enable_provider(
     block_detectors: frozenset[str],
     hosted_tools: Optional[Iterable[str]],
     egress_allowlist: Optional[EgressAllowlist],
+    allow_ungoverned: Iterable[str],
 ) -> bool:
-    """Patch every entry point in `_PATCH_TABLE[provider]`. Returns False
-    if the provider's SDK isn't installed. If the SDK *is* installed but
-    an expected class or method is missing (a breaking SDK change), this
-    raises rather than silently patching only part of the surface."""
-    entries = _PATCH_TABLE[provider]
+    """Patch the provider's whole API surface: govern, leave alone or refuse.
+    Returns False if its SDK isn't installed. If it *is* installed but a
+    method Marshal governs is missing (a breaking SDK change), this raises
+    rather than silently patching only part of the surface."""
     try:
         # __import__ (not importlib.import_module) so an import hook that
         # hides the SDK is honored.
-        __import__(entries[0][0], fromlist=["_"])
+        __import__("google.genai" if provider == "google" else provider, fromlist=["_"])
     except ImportError:
         return False
+    targets = list(walk(provider))
+    found = {endpoint for _, _, endpoint in targets}
+    missing = sorted(e for e in _GOVERNED if e.startswith(f"{provider}.") and e not in found)
+    if missing:
+        raise AttributeError(f"{', '.join(missing)} not found — unsupported {provider} SDK version")
+    allowed = frozenset(e for e in allow_ungoverned if e.startswith(f"{provider}."))
+    low_level = {f"{provider}.client.{name}" for name in ("post", "put", "patch")} if provider in _DIRECT_PATHS else set()
+    if unknown := sorted(allowed - found - low_level):
+        raise ValueError(f"allow_ungoverned names no such endpoint: {', '.join(unknown)}")
     hosted = frozenset(hosted_tools) if hosted_tools is not None else None
-    targets = []
-    for module_name, class_name, method, adapter, mode in entries:
-        module = __import__(module_name, fromlist=["_"])
-        cls = getattr(module, class_name)
-        if not hasattr(cls, method):
-            raise AttributeError(f"{module_name}.{class_name}.{method} not found — unsupported {provider} SDK version")
-        targets.append((cls, method, adapter, mode))
-    for cls, method, adapter, mode in targets:
-        _patch_method(cls, method, guard, principal, scanner, block_detectors, adapter, mode, hosted, egress_allowlist)
+    for cls, method, endpoint in targets:
+        if endpoint in _GOVERNED:
+            adapter, mode = _GOVERNED[endpoint]
+            _patch_method(cls, method, lambda original: _make_wrapper(
+                guard, principal, original, scanner, block_detectors, adapter, mode, hosted, egress_allowlist,
+                endpoint, allowed,
+            ))
+        elif endpoint not in HARMLESS:
+            _patch_method(cls, method, lambda original: _make_refusal(guard, principal, original, endpoint, allowed),
+                          refuses=True)
+    if provider in _DIRECT_PATHS:
+        def govern(send: Callable, endpoint: str) -> Callable:
+            adapter, mode = _GOVERNED[endpoint]
+            return _make_wrapper(guard, principal, send, scanner, block_detectors, adapter, mode, hosted,
+                                 egress_allowlist, endpoint, allowed)
+
+        client = __import__(f"{provider}._base_client", fromlist=["_"])
+        for cls in (client.SyncAPIClient, client.AsyncAPIClient):
+            for method in ("post", "put", "patch"):
+                _patch_method(cls, method, lambda original: _make_direct(
+                    guard, principal, original, provider, allowed, govern), refuses=True)
     return True
 
 
@@ -955,12 +1200,13 @@ def enable_openai(
     block_detectors: frozenset[str] = DEFAULT_BLOCK_DETECTORS,
     hosted_tools: Optional[Iterable[str]] = None,
     egress_allowlist: Optional[EgressAllowlist] = None,
+    allow_ungoverned: Iterable[str] = (),
 ) -> bool:
-    """Patch the OpenAI SDK's chat completions *and* Responses API clients
-    (create/parse/stream, sync + async), if installed. Returns True if
-    patching happened, False if `openai` isn't importable — never raises
-    just because it's absent."""
-    return _enable_provider("openai", guard, principal, scanner, block_detectors, hosted_tools, egress_allowlist)
+    """Patch every API method of the OpenAI SDK (sync + async), if installed
+    (see the module docstring). Returns True if patching happened, False if
+    `openai` isn't importable — never raises just because it's absent."""
+    return _enable_provider(
+        "openai", guard, principal, scanner, block_detectors, hosted_tools, egress_allowlist, allow_ungoverned)
 
 
 def enable_anthropic(
@@ -970,11 +1216,13 @@ def enable_anthropic(
     block_detectors: frozenset[str] = DEFAULT_BLOCK_DETECTORS,
     hosted_tools: Optional[Iterable[str]] = None,
     egress_allowlist: Optional[EgressAllowlist] = None,
+    allow_ungoverned: Iterable[str] = (),
 ) -> bool:
-    """Patch the Anthropic SDK's messages clients, including `beta.messages`
-    (create/parse/stream, sync + async), if installed. Returns True if
-    patching happened, False if `anthropic` isn't importable."""
-    return _enable_provider("anthropic", guard, principal, scanner, block_detectors, hosted_tools, egress_allowlist)
+    """Patch every API method of the Anthropic SDK, including its Bedrock and
+    Vertex clients, if installed. Returns True if patching happened, False if
+    `anthropic` isn't importable."""
+    return _enable_provider(
+        "anthropic", guard, principal, scanner, block_detectors, hosted_tools, egress_allowlist, allow_ungoverned)
 
 
 def enable_google(
@@ -984,34 +1232,25 @@ def enable_google(
     block_detectors: frozenset[str] = DEFAULT_BLOCK_DETECTORS,
     hosted_tools: Optional[Iterable[str]] = None,
     egress_allowlist: Optional[EgressAllowlist] = None,
+    allow_ungoverned: Iterable[str] = (),
 ) -> bool:
-    """Patch the Google GenAI SDK's `Models.generate_content` and
-    `generate_content_stream` (sync + async), if installed — the calls
-    ADK's `LlmAgent` makes for a native Gemini model (verified against
-    ADK's own source). Returns True if patching happened, False if
-    `google-genai` isn't importable."""
-    return _enable_provider("google", guard, principal, scanner, block_detectors, hosted_tools, egress_allowlist)
+    """Patch every API method of the Google GenAI SDK, if installed —
+    `generate_content` is what ADK's `LlmAgent` calls for a native Gemini
+    model (verified against ADK's own source). Returns True if patching
+    happened, False if `google-genai` isn't importable."""
+    return _enable_provider(
+        "google", guard, principal, scanner, block_detectors, hosted_tools, egress_allowlist, allow_ungoverned)
 
 
-def _patch_method(
-    cls,
-    attr_name: str,
-    guard,
-    principal,
-    scanner: Optional[SensitiveDataScanner],
-    block_detectors: frozenset[str],
-    adapter: str,
-    mode: str,
-    hosted_tools: Optional[frozenset[str]],
-    egress: Optional[EgressAllowlist],
-) -> None:
+def _patch_method(cls, attr_name: str, wrap: Callable[[Callable], Callable], refuses: bool = False) -> None:
     original = cls.__dict__.get(attr_name, getattr(cls, attr_name))
     # Never wrap a wrapper: a second enable() would otherwise govern each
     # call twice (two audit entries, two budget charges).
     while hasattr(original, "__marshal_original__"):
         original = original.__marshal_original__
-    wrapped = _make_wrapper(guard, principal, original, scanner, block_detectors, adapter, mode, hosted_tools, egress)
+    wrapped = wrap(original)
     wrapped.__marshal_original__ = original  # type: ignore[attr-defined]
+    wrapped.__marshal_refuses__ = refuses  # type: ignore[attr-defined]
     wrapped.__name__ = getattr(original, "__name__", attr_name)
     wrapped.__qualname__ = getattr(original, "__qualname__", attr_name)
     wrapped.__doc__ = getattr(original, "__doc__", None)
@@ -1026,14 +1265,18 @@ def enable(
     block_detectors: frozenset[str] = DEFAULT_BLOCK_DETECTORS,
     hosted_tools: Optional[Iterable[str]] = None,
     egress_allowlist: Optional[EgressAllowlist] = None,
+    allow_ungoverned: Iterable[str] = (),
 ) -> list[str]:
     """Patch every installed, supported SDK. Returns the names of what
     actually got patched (e.g. ["openai", "anthropic", "google"]) so you
     can confirm what's actually governed rather than assuming — see
     `patched_methods()` for the method-level list."""
     patched = []
+    allow_ungoverned = frozenset(allow_ungoverned)
+    if stray := sorted(e for e in allow_ungoverned if e.split(".")[0] not in ("openai", "anthropic", "google")):
+        raise ValueError(f"allow_ungoverned names start with openai., anthropic. or google.: {', '.join(stray)}")
     for provider, fn in (("openai", enable_openai), ("anthropic", enable_anthropic), ("google", enable_google)):
-        if fn(guard, principal, scanner, block_detectors, hosted_tools, egress_allowlist):
+        if fn(guard, principal, scanner, block_detectors, hosted_tools, egress_allowlist, allow_ungoverned):
             patched.append(provider)
     return patched
 
@@ -1044,7 +1287,8 @@ def patched_methods() -> list[str]:
     seen = []
     for cls, attr_name, _ in _patched:
         name = f"{cls.__module__}.{cls.__qualname__}.{attr_name}"
-        if name not in seen and hasattr(getattr(cls, attr_name, None), "__marshal_original__"):
+        current = getattr(cls, attr_name, None)
+        if name not in seen and getattr(current, "__marshal_refuses__", None) is False:
             seen.append(name)
     return seen
 

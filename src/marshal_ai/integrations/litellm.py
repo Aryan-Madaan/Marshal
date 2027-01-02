@@ -12,7 +12,12 @@ calls for every client of the gateway.
 For chat/completion/responses calls, `async_pre_call_hook` resolves the
 requested model through a `ModelGuard` (rewriting `data["model"]`), scans
 the prompt with an optional `SensitiveDataScanner`, and refuses
-provider-hosted tools outside `hosted_tools`. For the proxy's MCP gateway
+provider-hosted tools outside `hosted_tools`. With a `model_guard`, a
+request it can't hold to the allowlist is refused: one that names no model
+(other than reading, cancelling or deleting), and batches, file uploads,
+fine-tuning, evals and vector-store files, whose models or contents the
+request doesn't show. `allow_ungoverned={"acreate_file"}` lets a call type
+through, recorded in the audit trail. For the proxy's MCP gateway
 (`call_type="call_mcp_tool"`), it governs the tool call through the
 `ToolGovernor`. Raising from the hook is how LiteLLM refuses a request
 (for MCP it becomes `should_proceed=False`) — verified against litellm
@@ -51,7 +56,15 @@ from typing import Any, Callable, Iterable, Optional
 
 from litellm.integrations.custom_guardrail import CustomGuardrail
 
-from marshal_ai.integrations import _openai_hosted_tools, _scan_prompt_or_raise, _extract_text_from_messages
+from marshal_ai.integrations import (
+    _audit_endpoint,
+    _extract_openai_other_prompt_text,
+    _extract_openai_responses_prompt_text,
+    _extract_text_from_messages,
+    _openai_hosted_tools,
+    _refuse,
+    _scan_prompt_or_raise,
+)
 from marshal_ai.integrations._governor import ToolGovernor
 from marshal_ai.models import ModelCallDenied, ModelGuard
 from marshal_ai.policy import Principal
@@ -59,6 +72,29 @@ from marshal_ai.sensitive import DEFAULT_BLOCK_DETECTORS, SensitiveDataScanner
 from marshal_ai.tools import AutoApprove, ToolCallDenied
 
 _MCP_CALL_TYPES = ("call_mcp_tool", "mcp_call")
+# What these send names its own models, or is content no scanner here reads.
+_UNCHECKABLE = frozenset(
+    f"{prefix}{name}" for prefix in ("", "a") for name in (
+        "create_batch", "create_file", "create_fine_tuning_job", "create_eval", "create_run", "vector_store_file_create",
+    )
+)
+# Call types that only read, cancel or delete what already exists, so they name no model.
+_READS = ("get_", "list_", "retrieve_", "cancel_", "delete_", "file_retrieve", "file_content", "file_delete",
+          "file_list", "video_status", "video_content", "video_list", "video_get_", "vector_store_retrieve",
+          "vector_store_list", "vector_store_delete", "vector_store_file_retrieve", "vector_store_file_list",
+          "vector_store_file_content", "vector_store_file_delete")
+
+
+def _reads_only(call_type: str) -> bool:
+    return call_type.startswith(_READS) or call_type.removeprefix("a").startswith(_READS)
+
+
+def _prompt_text(data: dict) -> str:
+    return "\n".join(filter(None, [
+        _extract_text_from_messages(data.get("messages")),
+        _extract_openai_responses_prompt_text(data),
+        _extract_openai_other_prompt_text({k: data.get(k) for k in ("input", "prompt", "questions")}),
+    ]))
 
 
 def default_principal_from_key(user_api_key_dict: Any, data: dict) -> Principal:
@@ -90,6 +126,7 @@ class MarshalGuardrail(CustomGuardrail):
         block_detectors: frozenset[str] = DEFAULT_BLOCK_DETECTORS,
         hosted_tools: Optional[Iterable[str]] = None,
         principal_from_key: Callable[[Any, dict], Principal] = default_principal_from_key,
+        allow_ungoverned: Iterable[str] = (),
         **kwargs: Any,
     ) -> None:
         """Build `tool_governor` with `approval_handler=` set if you want
@@ -103,6 +140,7 @@ class MarshalGuardrail(CustomGuardrail):
         self._block_detectors = block_detectors
         self._hosted_tools = frozenset(hosted_tools) if hosted_tools is not None else None
         self._principal_from_key = principal_from_key
+        self._allow_ungoverned = frozenset(allow_ungoverned)
 
     @staticmethod
     def tool_governor(**kwargs: Any) -> ToolGovernor:
@@ -132,15 +170,22 @@ class MarshalGuardrail(CustomGuardrail):
             return data
         requested = data.get("model")
         _scan_prompt_or_raise(
-            self._scanner, self._block_detectors, self._model_guard, principal, requested, data,
-            lambda kw: "\n".join(filter(None, [_extract_text_from_messages(kw.get("messages")),
-                                               kw.get("input") if isinstance(kw.get("input"), str) else None])),
+            self._scanner, self._block_detectors, self._model_guard, principal, requested, data, _prompt_text
         )
         if self._hosted_tools is not None:
             names, _ = _openai_hosted_tools(data)
             refused = sorted(names - self._hosted_tools)
             if refused:
                 raise ModelCallDenied(requested or "?", f"provider-hosted tool(s) not allowed: {', '.join(refused)}")
+        if call_type in _UNCHECKABLE or (requested is None and not _reads_only(call_type)):
+            endpoint = f"litellm.{call_type}"
+            if call_type not in self._allow_ungoverned:
+                _refuse(self._model_guard, principal, endpoint,
+                        "the model allowlist can't be applied to this request; to let it through unchecked, "
+                        f"pass allow_ungoverned={{'{call_type}'}} to MarshalGuardrail")
+                return data  # shadow mode
+            _audit_endpoint(self._model_guard, principal, endpoint, "allow",
+                            "not governed: let through by allow_ungoverned")
         if requested is not None:
             data["model"] = self._model_guard.resolve(principal, requested)
         return data

@@ -123,11 +123,35 @@ def _google_chunk(response: Any) -> Chunk:
     return out
 
 
+def _openai_other_chunk(event: Any) -> Chunk:
+    """Legacy completions chunks, and the events of image and transcription streams."""
+    out = Chunk(model=getattr(event, "model", None))
+    choices = getattr(event, "choices", None) or []
+    finished = not choices
+    for choice in choices:
+        finished = finished or bool(getattr(choice, "finish_reason", None))
+        text = getattr(choice, "text", None)
+        if text:
+            out.chars += len(text)
+            out.text.append((getattr(choice, "index", 0), text))
+    delta = getattr(event, "delta", None)
+    if isinstance(delta, str):
+        out.chars = len(delta)
+        out.text.append((0, delta))
+    usage = getattr(event, "usage", None)
+    prompt = getattr(usage, "prompt_tokens", getattr(usage, "input_tokens", None))
+    if prompt is not None:
+        completion = getattr(usage, "completion_tokens", getattr(usage, "output_tokens", None))
+        out.usage = ("", prompt, completion, finished)
+    return out
+
+
 CHUNK_READERS: dict[str, Callable[[Any], Chunk]] = {
     "openai": _openai_chunk,
     "openai_responses": _openai_responses_chunk,
     "anthropic": _anthropic_chunk,
     "google": _google_chunk,
+    "openai_other": _openai_other_chunk,
 }
 
 
